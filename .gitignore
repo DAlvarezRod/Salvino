@@ -1,0 +1,7 @@
+__pycache__/
+.pytest_cache/
+.env
+data/conversation.json
+data/captures.json
+data/missed.json
+*.pyc

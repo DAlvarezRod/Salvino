@@ -1,0 +1,19 @@
+{
+  "facts": [
+    {
+      "key": "name",
+      "value": "David",
+      "text": "Your name is David."
+    },
+    {
+      "key": "studies",
+      "value": "Systems Engineering",
+      "text": "You study Systems Engineering."
+    },
+    {
+      "key": "project",
+      "value": "building these AR glasses",
+      "text": "You are building these AR smart glasses (Salvino)."
+    }
+  ]
+}

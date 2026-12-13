@@ -1,0 +1,25 @@
+# Dev / Phase 2 dependencies. Core agent still runs on stdlib alone;
+# Pillow only adds dominant-colour analysis to `look` (stdlib PNG/JPEG
+# header parsing is the fallback). Voice engines are optional.
+pytest>=8
+Pillow>=10
+# Phase 1.5 — maths (optional but recommended: without SymPy only plain
+# arithmetic works; symbolic solve/derivative/integral say so honestly):
+sympy>=1.12
+# Phase 1.5 — spelling (optional: the built-in difflib/Levenshtein
+# corrector in spell.py is the default; pyspellchecker improves it):
+# pyspellchecker>=0.8
+# Optional voice engines (install one to use `listen` for real):
+# openai-whisper
+# SpeechRecognition
+# PyAudio
+# Phase 2 — offline translation (optional: the built-in 50-phrase
+# EN<->ES phrasebook in translate.py always works; argos-translate
+# adds full offline translation when installed, plus its language
+# packs, e.g. `argos-translate --install en_es`):
+# argos-translate
+# Phase 3 — reasoning (optional: the built-in pure-Python TF-IDF
+# classifier in reasoning.py is the default and runs anywhere;
+# scikit-learn swaps in a LogisticRegression on the same features
+# when installed — same interface, same answers):
+# scikit-learn>=1.3
