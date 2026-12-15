@@ -14,6 +14,11 @@
       "key": "project",
       "value": "building these AR glasses",
       "text": "You are building these AR smart glasses (Salvino)."
+    },
+    {
+      "key": "university",
+      "value": "Pontificia Universidad Javeriana",
+      "text": "You study at Pontificia Universidad Javeriana."
     }
   ]
 }
