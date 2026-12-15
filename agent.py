@@ -518,7 +518,8 @@ class Agent:
         wiki = WikipediaProvider(urlopen=self._urlopen)
 
         def _wikipedia(args: dict) -> dict:
-            result = wiki.ask(args.get("topic", ""))
+            result = wiki.ask(args.get("topic", ""),
+                              language=args.get("language") or lang)
             if result["found"] and result["answer"]:
                 return {"found": True, "kind": "ask",
                         "hud": result["answer"],

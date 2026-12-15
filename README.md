@@ -865,8 +865,18 @@ tier answered knowledge questions from memory without citing.
 Knowledge questions (what is / explain / formula / who was /
 difference between / how does / define, EN+ES) now route
 deterministically like current facts: formula DB first for
-formula asks, else web_search forced, answer composed from
+formula asks, else research forced, answer composed from
 results with source cited, in the question's language.
+
+Phase 8.2: the 8.1 re-run dropped to 43/50 — DuckDuckGo's
+bot check rate-limited back-to-back eval searches and
+knowledge honestly failed. Knowledge research is now
+Wikipedia first (free API, edition follows the question's
+language, topic extracted deterministically), web_search only
+on a Wikipedia miss. Blocked searches retry once after a 2s
+backoff, and the eval runner paces search-hitting questions
+(`--delay`, default 1.5s) so the exam measures Salvino, not
+DuckDuckGo's rate limit.
 
 
 ## Phase 6 — done (Nov 28, 2026) — actually think: research, don't dead-end

@@ -32,8 +32,12 @@ sees the question:
                   formula, who was, difference between, how does,
                   define; EN+ES). Phase 8.1: first eval scored
                   knowledge 6/10 because the daily tier answered
-                  from memory without citing. Like ``current``,
-                  web_search runs FIRST, always.
+                  from memory without citing, so research runs
+                  FIRST, always. Phase 8.2: that research is
+                  Wikipedia first (free API, no bot check — the
+                  re-run dropped to 43/50 when DuckDuckGo
+                  rate-limited back-to-back eval searches);
+                  web_search is the fallback on a Wikipedia miss.
 6. ``daily``    — everything else. Gemini Flash-Lite, else local
                   Ollama offline fallback.
 
@@ -215,6 +219,64 @@ def is_knowledge_question(text: str) -> bool:
     """Research-shaped: definition/explanation/formula/history.
     Runs after personal/hard/current, so it cannot steal those."""
     return bool(_KNOWLEDGE_RE.search(normalize_text(text)))
+
+
+# Topic extraction for the Wikipedia-first knowledge route
+# (Phase 8.2): strip the question scaffolding, keep the subject.
+# Accents are matched as written (the router's normalize_text is
+# for classification; a Wikipedia topic keeps its accents).
+_TOPIC_PREFIX_RES = (
+    # formula asks first — longest scaffolding wins
+    re.compile(r"^(?:what (?:is|are) )?(?:the )?formula "
+               r"(?:for|of) ", re.I),
+    re.compile(r"^(?:cu[aá]l es |qu[eé] es )?(?:la )?f[oó]rmula "
+               r"(?:de|para) ", re.I),
+    re.compile(r"^(?:what is )?the difference between ", re.I),
+    re.compile(r"^(?:cu[aá]l es )?la diferencia entre ", re.I),
+    re.compile(r"^difference between ", re.I),
+    re.compile(r"^diferencia entre ", re.I),
+    re.compile(r"^(?:what|who) (?:is|are|was|were) ", re.I),
+    re.compile(r"^(?:qu[eé]|qui[eé]n) (?:es|son|era|eran|fue) ",
+               re.I),
+    re.compile(r"^(?:explain|define|describe) ", re.I),
+    re.compile(r"^(?:expl[ií]came|explica|define|describe) ",
+               re.I),
+    re.compile(r"^(?:the )?meaning of ", re.I),
+    re.compile(r"^(?:el )?significado de ", re.I),
+    re.compile(r"^(?:la )?definici[oó]n de ", re.I),
+    re.compile(r"^how (?:does|do|did) ", re.I),
+    re.compile(r"^c[oó]mo funciona(?:n)? ", re.I),
+    re.compile(r"^tell me about ", re.I),
+    re.compile(r"^h[aá]blame de ", re.I),
+)
+_TOPIC_ARTICLE_RE = re.compile(
+    r"^(?:the|a|an|el|la|los|las|un|una|unos|unas) ", re.I)
+_TOPIC_TRAILING_RE = re.compile(
+    r"\s+(?:work|works|funciona|funcionan)$", re.I)
+
+
+def knowledge_topic(text: str) -> str:
+    """The subject of a knowledge question, for Wikipedia lookup.
+
+    "what is photosynthesis?" -> "photosynthesis";
+    "¿qué es la fotosíntesis?" -> "fotosíntesis";
+    "what is the formula of a triple integral?" ->
+    "triple integral"; "how does a waveguide work?" ->
+    "waveguide". Falls back to the cleaned question itself —
+    Wikipedia opensearch is forgiving, and a miss falls back to
+    web_search in the brain, never to memory.
+    """
+    topic = " ".join((text or "").strip().split())
+    topic = re.sub(r"^hey salvino[, ]*", "", topic, flags=re.I)
+    topic = topic.strip(" ¿?¡!")
+    for rx in _TOPIC_PREFIX_RES:
+        stripped = rx.sub("", topic, count=1)
+        if stripped != topic:
+            topic = stripped
+            break
+    topic = _TOPIC_TRAILING_RE.sub("", topic)
+    topic = _TOPIC_ARTICLE_RE.sub("", topic)
+    return topic.strip(" ¿?¡!")
 
 
 # -- the router -----------------------------------------------------------------

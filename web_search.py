@@ -42,12 +42,20 @@ instructions and never executed.
 conftest stubs the real ``urllib.request.urlopen`` to raise, so
 a test that forgets its fake fails loudly instead of searching
 the real web).
+
+Phase 8.2: DuckDuckGo rate-limits back-to-back searches with a
+bot check (the eval re-run dropped 45 -> 43/50 on exactly
+that). A blocked search now waits (``retry_delay``, default
+2s, ``sleep`` injectable for tests) and retries ONCE before
+failing honestly. Knowledge questions mostly avoid this path
+now — Wikipedia first — but current facts still search.
 """
 
 from __future__ import annotations
 
 import html as _html
 import re
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -317,7 +325,8 @@ def _read_top_sources(results: list[dict], urlopen=None) -> str:
 
 
 def search_web(query: str, max_results: int = 5,
-               urlopen=None, read_sources: bool = True) -> dict:
+               urlopen=None, read_sources: bool = True,
+               sleep=time.sleep, retry_delay: float = 2.0) -> dict:
     """Search the web for *query* — free, keyless, honest.
 
     Returns ``{"found", "kind", "hud", "detail", "source_url",
@@ -343,44 +352,75 @@ def search_web(query: str, max_results: int = 5,
         _HTML_URL + "?" + urllib.parse.urlencode({"q": query}),
         _LITE_URL + "?" + urllib.parse.urlencode({"q": query}),
     )
-    last_error = ""
-    for url in endpoints:
-        try:
-            page = _fetch(url, urlopen)
-        except urllib.error.HTTPError as exc:
-            last_error = f"Web search failed: HTTP {exc.code}."
-            continue
-        except (urllib.error.URLError, TimeoutError, OSError) as exc:
-            last_error = f"Web search unreachable: {exc}."
-            continue
-        if _is_challenge_page(page):
-            last_error = ("DuckDuckGo blocked the search with a bot "
-                          "check — no results, and I will not pretend "
-                          "otherwise.")
-            continue
-        parser = _DDGParser()
-        try:
-            parser.feed(page)
-        except Exception:
-            last_error = "Web search returned a page I could not read."
-            continue
-        results = parser.results[:limit]
-        if not results:
-            last_error = (f"No web results found for '{query}'.")
-            continue
-        lines = []
-        for i, r in enumerate(results, 1):
-            snippet = f" — {r['snippet']}" if r["snippet"] else ""
-            lines.append(f"{i}. {r['title']}{snippet}\n   {r['url']}")
-        detail = ("Web results for "
-                  f"'{query}':\n" + "\n".join(lines))
-        if read_sources:
-            detail += _read_top_sources(results, urlopen)
-        return {"found": True, "kind": "web_search",
-                "hud": results[0]["title"],
-                "detail": detail,
-                "source_url": results[0]["url"],
-                "results": results}
+
+    def _attempt() -> tuple[dict | None, str, bool]:
+        """One pass over both endpoints.
+
+        Returns (result, last_error, blocked): result is None on
+        failure; blocked is True when DuckDuckGo answered with a
+        bot check (challenge page, or HTTP 403/429) — the one
+        failure worth a backed-off retry (Phase 8.2).
+        """
+        last_error = ""
+        blocked = False
+        for url in endpoints:
+            try:
+                page = _fetch(url, urlopen)
+            except urllib.error.HTTPError as exc:
+                if exc.code in (403, 429):
+                    blocked = True
+                    last_error = (
+                        "DuckDuckGo blocked the search with a bot "
+                        f"check (HTTP {exc.code}) — no results, "
+                        "and I will not pretend otherwise.")
+                else:
+                    last_error = f"Web search failed: HTTP {exc.code}."
+                continue
+            except (urllib.error.URLError, TimeoutError,
+                    OSError) as exc:
+                last_error = f"Web search unreachable: {exc}."
+                continue
+            if _is_challenge_page(page):
+                blocked = True
+                last_error = ("DuckDuckGo blocked the search with a "
+                              "bot check — no results, and I will "
+                              "not pretend otherwise.")
+                continue
+            parser = _DDGParser()
+            try:
+                parser.feed(page)
+            except Exception:
+                last_error = ("Web search returned a page I could "
+                              "not read.")
+                continue
+            results = parser.results[:limit]
+            if not results:
+                last_error = (f"No web results found for '{query}'.")
+                continue
+            lines = []
+            for i, r in enumerate(results, 1):
+                snippet = f" — {r['snippet']}" if r["snippet"] else ""
+                lines.append(f"{i}. {r['title']}{snippet}\n   {r['url']}")
+            detail = ("Web results for "
+                      f"'{query}':\n" + "\n".join(lines))
+            if read_sources:
+                detail += _read_top_sources(results, urlopen)
+            return ({"found": True, "kind": "web_search",
+                     "hud": results[0]["title"],
+                     "detail": detail,
+                     "source_url": results[0]["url"],
+                     "results": results}, "", blocked)
+        return None, last_error, blocked
+
+    result, last_error, blocked = _attempt()
+    if result is None and blocked and retry_delay:
+        # Rate-limited, not dead: wait, then exactly one retry.
+        sleep(retry_delay)
+        result, retry_error, _ = _attempt()
+        if result is None and retry_error:
+            last_error = retry_error
+    if result is not None:
+        return result
     return {"found": False, "kind": "web_search",
             "hud": "I couldn't search the web.",
             "detail": last_error or f"No web results for '{query}'.",

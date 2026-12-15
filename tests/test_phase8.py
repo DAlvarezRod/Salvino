@@ -99,7 +99,7 @@ def test_runner_scores_by_category_and_measures_latency():
                 "detail": "December 16, 2026 — diciembre",
                 "source_url": "", "provider": "fake"}
 
-    report = run_evals(questions, answer_fn=fake_answer)
+    report = run_evals(questions, answer_fn=fake_answer, delay=0)
     assert report["total"] == 4
     assert report["by_category"]["dates"]["total"] == 4
     assert all("latency_s" in r for r in report["results"])
@@ -123,7 +123,7 @@ def test_runner_conversation_passes_history_and_crash_is_failure():
                     "detail": "diciembre", "source_url": ""}
         raise RuntimeError("boom")
 
-    report = run_evals(questions, answer_fn=fake_answer)
+    report = run_evals(questions, answer_fn=fake_answer, delay=0)
     rows = {r["id"]: r for r in report["results"]}
     assert rows["conv-01"]["passed"] is True
     # Second turn saw the first exchange in history.
@@ -279,7 +279,7 @@ def test_knowledge_routing_and_non_stealing():
     assert route_question("que dia es mañana?")["route"] == "date"
 
 
-def test_knowledge_forces_search_and_language_instruction():
+def test_knowledge_search_fallback_and_language_instruction():
     from brain import ReasoningBrain
     from tools import ToolExecutor
 
@@ -305,9 +305,238 @@ def test_knowledge_forces_search_and_language_instruction():
     brain = ReasoningBrain(providers={"gemini": fake})
     result = brain.reason("¿qué es la fotosíntesis?",
                           tools=ToolExecutor(handlers={"web_search": _search}))
-    assert searched, "knowledge must search first"
+    assert searched, "wiki unavailable -> search fallback"
     assert result["route"] == "knowledge"
     assert result["source_url"] == "https://example.com/foto"
     prompt = fake.calls[0][-1]["content"]
     assert "same language as the question" in prompt
     assert "ONLY the search results" in prompt
+
+
+# -- Phase 8.2: Wikipedia-first knowledge, backoff, pacing ---------------------
+# Dec 15 re-run dropped 45 -> 43/50: DuckDuckGo bot-check rate-
+# limited back-to-back eval searches and knowledge honestly
+# failed. Fix: Wikipedia first for knowledge, one backed-off
+# retry for blocked search, pacing between searching questions.
+
+def test_knowledge_topic_extraction():
+    from routing import knowledge_topic
+    assert knowledge_topic("what is photosynthesis?") == "photosynthesis"
+    assert knowledge_topic("¿qué es la fotosíntesis?") == "fotosíntesis"
+    assert knowledge_topic(
+        "what is the formula of a triple integral?") == "triple integral"
+    assert knowledge_topic("explain recursion in programming") == \
+        "recursion in programming"
+    assert knowledge_topic("who was Salvino D'Armate?") == \
+        "Salvino D'Armate"
+    assert knowledge_topic("¿qué es una integral definida?") == \
+        "integral definida"
+    assert knowledge_topic("how does a waveguide work?") == "waveguide"
+    assert knowledge_topic("¿cómo funciona un waveguide?") == "waveguide"
+    assert knowledge_topic(
+        "what is the difference between a stack and a queue?") == \
+        "stack and a queue"
+
+
+class _Composer:
+    name = "gemini"
+
+    def __init__(self):
+        self.calls = []
+
+    def available(self):
+        return True
+
+    def chat(self, messages):
+        self.calls.append(messages)
+        return {"found": True, "answer": "composed",
+                "detail": "Composed from the source, cited.",
+                "provider": "gemini", "error": ""}
+
+
+def test_knowledge_wikipedia_first_no_search():
+    from brain import ReasoningBrain
+    from tools import ToolExecutor
+    wiki_calls, searched = [], []
+
+    def _wiki(args):
+        wiki_calls.append(args)
+        return {"found": True, "kind": "ask",
+                "hud": "La fotosíntesis convierte luz en energía.",
+                "detail": "La fotosíntesis es un proceso que usa "
+                          "luz, agua y oxígeno.",
+                "source_url": "https://es.wikipedia.org/wiki/Fotos%C3%ADntesis"}
+
+    def _search(args):
+        searched.append(args)
+        raise AssertionError("search must not run on a wiki hit")
+
+    fake = _Composer()
+    brain = ReasoningBrain(providers={"gemini": fake})
+    result = brain.reason(
+        "¿qué es la fotosíntesis?",
+        tools=ToolExecutor(handlers={"ask_wikipedia": _wiki,
+                                     "web_search": _search}))
+    assert wiki_calls == [{"topic": "fotosíntesis", "language": "es"}]
+    assert searched == []
+    assert result["route"] == "knowledge"
+    assert result["tool"] == "ask_wikipedia"
+    assert "es.wikipedia.org" in result["source_url"]
+    prompt = fake.calls[0][-1]["content"]
+    assert "Wikipedia extract" in prompt
+    assert "ONLY the wikipedia extract" in prompt
+    assert "same language as the question" in prompt
+
+
+def test_knowledge_wikipedia_miss_falls_back_to_search():
+    from brain import ReasoningBrain
+    from tools import ToolExecutor
+    searched = []
+
+    def _wiki(args):
+        return {"found": False, "kind": "ask", "hud": "no page",
+                "detail": "No Wikipedia page found.",
+                "source_url": ""}
+
+    def _search(args):
+        searched.append(args)
+        return {"found": True, "kind": "search", "hud": "x",
+                "detail": "Waveguide: light guided in a lens.",
+                "source_url": "https://example.com/waveguide"}
+
+    fake = _Composer()
+    brain = ReasoningBrain(providers={"gemini": fake})
+    result = brain.reason(
+        "what is a waveguide in AR glasses?",
+        tools=ToolExecutor(handlers={"ask_wikipedia": _wiki,
+                                     "web_search": _search}))
+    assert searched and searched[0]["query"].startswith("what is")
+    assert result["route"] == "knowledge"
+    assert result["tool"] == "web_search"
+    assert result["source_url"] == "https://example.com/waveguide"
+    assert "ONLY the search results" in fake.calls[0][-1]["content"]
+
+
+def test_wikipedia_provider_spanish_first():
+    import json as _json
+    from llm import WikipediaProvider
+    seen = []
+
+    class _JsonResp:
+        def __init__(self, payload):
+            self._body = _json.dumps(payload).encode("utf-8")
+        def read(self):
+            return self._body
+        def __enter__(self):
+            return self
+        def __exit__(self, *exc):
+            return False
+
+    def fake(req, timeout=15):
+        url = req.full_url
+        seen.append(url)
+        if "es.wikipedia.org" in url and "opensearch" in url:
+            return _JsonResp(["fotosíntesis", ["Fotosíntesis"], [""],
+                              ["https://es.wikipedia.org/wiki/Fotosíntesis"]])
+        if "es.wikipedia.org" in url:
+            return _JsonResp({"extract": "La fotosíntesis usa luz "
+                                         "y libera oxígeno."})
+        raise AssertionError("English Wikipedia tried first: " + url)
+
+    result = WikipediaProvider(urlopen=fake).ask(
+        "fotosíntesis", language="es")
+    assert result["found"] is True
+    assert "es.wikipedia.org" in result["source_url"]
+    assert "luz" in result["detail"]
+    assert all("es.wikipedia.org" in u for u in seen)
+
+
+_CHALLENGE = ("<html><body>Unfortunately, bots use DuckDuckGo "
+              "too. Please complete the following challenge."
+              "</body></html>")
+
+
+def test_search_blocked_retries_once_with_backoff():
+    calls, sleeps = [], []
+
+    def fake(req, timeout=None):
+        calls.append(req.full_url)
+        # First pass (both endpoints) challenged; retry succeeds.
+        if len(calls) <= 2:
+            return _Resp(_CHALLENGE)
+        if "duckduckgo.com" in req.full_url:
+            return _Resp(_DDG)
+        return _Resp(_PAGE_A)
+
+    result = search_web("bitcoin price", urlopen=fake,
+                        sleep=sleeps.append, retry_delay=2.0)
+    assert result["found"] is True
+    assert sleeps == [2.0]
+    assert len(calls) > 2
+
+
+def test_search_blocked_twice_fails_honestly():
+    calls, sleeps = [], []
+
+    def fake(req, timeout=None):
+        calls.append(req.full_url)
+        return _Resp(_CHALLENGE)
+
+    result = search_web("bitcoin price", urlopen=fake,
+                        sleep=sleeps.append, retry_delay=2.0)
+    assert result["found"] is False
+    assert "bot check" in result["detail"]
+    assert sleeps == [2.0]        # exactly one backed-off retry
+    assert len(calls) == 4        # 2 endpoints x 2 attempts
+
+
+def test_search_no_retry_when_not_blocked():
+    sleeps = []
+    fake = _fake_web([("duckduckgo.com",
+                       urllib.error.URLError("boom"))])
+    result = search_web("bitcoin price", urlopen=fake,
+                        sleep=sleeps.append)
+    assert result["found"] is False
+    assert sleeps == []
+
+
+def test_eval_pacing_between_search_questions():
+    questions = [
+        {"id": "c1", "category": "current", "question": "btc price?",
+         "expected_route": "current",
+         "checks": {"contains_any": [], "requires_source": False,
+                    "forbidden": []}},
+        {"id": "k1", "category": "knowledge",
+         "question": "what is entropy?",
+         "expected_route": "knowledge",
+         "checks": {"contains_any": [], "requires_source": False,
+                    "forbidden": []}},
+        {"id": "d1", "category": "dates",
+         "question": "que dia es mañana?",
+         "expected_route": "date",
+         "checks": {"contains_any": [], "requires_source": False,
+                    "forbidden": []}},
+        {"id": "c2", "category": "current", "question": "dolar hoy?",
+         "expected_route": "current",
+         "checks": {"contains_any": [], "requires_source": False,
+                    "forbidden": []}},
+    ]
+    sleeps = []
+
+    def fake_answer(text, history):
+        return {"found": True,
+                "route": route_question(text)["route"]
+                if "mañana" in text else
+                ("knowledge" if "entropy" in text else "current"),
+                "hud": "ok", "detail": "ok", "source_url": ""}
+
+    run_evals(questions, answer_fn=fake_answer, delay=1.5,
+              sleep=sleeps.append)
+    # Before k1 and c2 (searching, after the first); not before
+    # the first search or the date question.
+    assert sleeps == [1.5, 1.5]
+
+    sleeps.clear()
+    run_evals(questions, answer_fn=fake_answer, delay=0,
+              sleep=sleeps.append)
+    assert sleeps == []

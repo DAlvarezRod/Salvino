@@ -524,11 +524,17 @@ class ReasoningBrain:
     def _reason_current(self, text, history, tools, memory_facts,
                         memory_save_authorized,
                         route_name="current") -> dict:
-        """Current/knowledge: web_search FIRST, always (Phase 8.1
+        """Current/knowledge: research FIRST, always (Phase 8.1
         generalized this from current-facts to knowledge). The
-        model only composes from search results, citing the
-        source, in the question's language. Search failure is an
-        honest failure — never memory."""
+        model only composes from researched results, citing the
+        source, in the question's language. Research failure is
+        an honest failure — never memory.
+
+        Phase 8.2: knowledge research is Wikipedia first (free
+        API, no bot check — DuckDuckGo rate-limited the eval
+        re-run, 45 -> 43/50), web_search only on a Wikipedia
+        miss. Current facts still go straight to web_search:
+        Wikipedia does not know today's Bitcoin price."""
         executor = tools if isinstance(tools, ToolExecutor) else \
             _dict_tools_to_executor(tools or {},
                                     memory_save_authorized)
@@ -555,6 +561,23 @@ class ReasoningBrain:
                         "tool": "get_formula",
                         "source_url": f.get("source_url", ""),
                         "error": "", "route": route_name}
+        if route_name == "knowledge":
+            # Wikipedia first: topic extracted deterministically,
+            # edition follows the question's language.
+            from language import detect_language
+            from routing import knowledge_topic
+            topic = knowledge_topic(text)
+            wiki = executor.execute(
+                "ask_wikipedia",
+                {"topic": topic,
+                 "language": detect_language(text)})
+            if wiki.get("found"):
+                return self._compose_from_source(
+                    text, wiki, tool_name="ask_wikipedia",
+                    route_name=route_name,
+                    memory_facts=memory_facts,
+                    source_label="Wikipedia extract")
+            # Wikipedia miss -> web_search below, as in 8.1.
         search = executor.execute("web_search", {"query": text})
         if not search.get("found"):
             return {"found": True, "kind": "search",
@@ -567,10 +590,18 @@ class ReasoningBrain:
                     "provider": "deterministic",
                     "tool": "web_search", "source_url": "",
                     "error": "", "route": route_name}
-        # Compose from results with the daily tier. The search
-        # result is injected as a tool message; history is NOT
-        # passed, so a previous topic cannot contaminate a
-        # current-facts answer either.
+        return self._compose_from_source(
+            text, search, tool_name="web_search",
+            route_name=route_name, memory_facts=memory_facts,
+            source_label="Search results")
+
+    def _compose_from_source(self, text, search, tool_name,
+                             route_name, memory_facts,
+                             source_label) -> dict:
+        """Compose an answer from researched results (web search
+        or a Wikipedia extract) with the daily tier. History is
+        NOT passed, so a previous topic cannot contaminate the
+        answer. No composer -> the raw sourced result itself."""
         tiers = self._tiers_for(route_name)
         failures = []
         for tier_name, provider in tiers:
@@ -588,10 +619,11 @@ class ReasoningBrain:
                          memory_facts=memory_facts)},
                     {"role": "user",
                      "content": "Question: " + text +
-                                "\n\nSearch results:\n" +
+                                "\n\n" + source_label + ":\n" +
                                 tool_result_to_text(search) +
                                 "\n\nAnswer the question using "
-                                "ONLY the search results above. "
+                                "ONLY the " + source_label.lower()
+                                + " above. "
                                 "Cite the source title and URL. "
                                 "If the results do not contain "
                                 "the answer, say so honestly "
@@ -610,7 +642,7 @@ class ReasoningBrain:
                             "hud": _first_sentence(content),
                             "detail": content,
                             "provider": tier_name,
-                            "tool": "web_search",
+                            "tool": tool_name,
                             "source_url": search.get("source_url", ""),
                             "error": "", "route": route_name,
                             **({"fallback_from": failures}
@@ -624,13 +656,13 @@ class ReasoningBrain:
                 return {"found": True, "kind": "error",
                         "hud": f"{tier_name} key rejected — check "
                                "your API key.",
-                        "detail": (f"I searched and found results, "
+                        "detail": (f"I researched and found results, "
                                    f"but the {tier_name} tier "
                                    f"rejected the API key "
                                    f"({error}). I did not silently "
-                                   "fall back. Raw search result:\n"
+                                   "fall back. Raw result:\n"
                                    + (search.get("detail") or "")),
-                        "provider": tier_name, "tool": "web_search",
+                        "provider": tier_name, "tool": tool_name,
                         "source_url": search.get("source_url", ""),
                         "error": error, "route": route_name}
             failures.append(tier_name)
@@ -641,7 +673,7 @@ class ReasoningBrain:
                 "detail": (search.get("detail", "")
                            + "\n\n(Search results shown directly; "
                              "no model tier could compose them.)"),
-                "provider": "deterministic", "tool": "web_search",
+                "provider": "deterministic", "tool": tool_name,
                 "source_url": search.get("source_url", ""),
                 "error": "", "route": route_name,
                 **({"fallback_from": failures} if failures else {})}
