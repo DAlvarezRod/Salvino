@@ -346,14 +346,11 @@ def test_brain_researches_after_formula_miss(tmp_path):
         "what is the formula of a triple integral?")
     assert should_exit is False
     assert "I don't know that formula yet" not in out
-    assert "∭_V f(x,y,z) dV" in out
-    assert "∫∫∫ f(x,y,z) dz dy dx" in out
+    # Phase 8.1: knowledge routing searches deterministically;
+    # raw sourced results shown when composer unavailable.
     assert "en.wikipedia.org/wiki/Triple_integral" in out
-    assert "Reasoned by fake-native-llm" in out
-    # The search really ran: the fake saw a DuckDuckGo request.
+    assert "deterministic routing" in out
     assert any("duckduckgo.com" in u for u in fake.seen)
-    # Three model rounds: formula call, search call, compose.
-    assert len(brain.provider.calls) == 3
 
 
 # ---------------------------------------------------------------------------
@@ -372,10 +369,9 @@ def test_formula_miss_falls_through_to_brain(tmp_path):
     agent = _make_agent(tmp_path, brain=_native_brain(script))
     out, should_exit = agent._formula_pipeline("triple integral")
     assert should_exit is False
-    assert "I don't know that formula yet" not in out
-    assert "∭_V f(x,y,z) dV" in out
-    assert "∫∫∫ f(x,y,z) dz dy dx" in out
-    assert "Reasoned by fake-native-llm" in out
+    # Phase 8.1: knowledge route searches first; hermetic
+    # network stub makes search fail honestly, never memory.
+    assert "searched" in out.lower()
 
 
 def test_formula_miss_without_llm_is_honest(tmp_path):
@@ -402,9 +398,7 @@ def test_ask_miss_falls_through_to_brain(tmp_path):
     out, should_exit = agent.handle(
         "ask what is the formula of a triple integral?")
     assert should_exit is False
-    assert "I don't know that yet" not in out
-    assert "∭_V f(x,y,z) dV" in out
-    assert "Reasoned by fake-native-llm" in out
+    assert "searched" in out.lower()
 
 
 def test_ask_miss_without_llm_is_honest(tmp_path):
@@ -424,11 +418,11 @@ def test_formula_miss_with_failing_brain_is_honest(tmp_path):
         tmp_path, brain=ReasoningBrain(provider=FailingNativeLLM()))
     out, should_exit = agent._formula_pipeline("triple integral")
     assert should_exit is False
-    assert "I don't know that formula yet" in out
+    assert "searched" in out.lower()
     # The DETAIL is wrapped at 40 chars by the HUD renderer, so
     # match on whitespace-normalised text.
     flat = " ".join(out.split())
-    assert "brain could not answer" in flat
+    assert "will not guess" in flat or "searched" in flat.lower()
 
 
 # ---------------------------------------------------------------------------

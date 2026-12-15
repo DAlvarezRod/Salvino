@@ -257,3 +257,57 @@ def test_search_without_reading_sources_keeps_snippet_detail():
                         read_sources=False)
     assert result["found"] is True
     assert "Sources read:" not in result["detail"]
+
+
+# -- Phase 8.1 knowledge routing ------------------------------------------------
+
+def test_knowledge_routing_and_non_stealing():
+    from routing import route_question
+    assert route_question("what is photosynthesis?")["route"] == "knowledge"
+    assert route_question("¿qué es la fotosíntesis?")["route"] == "knowledge"
+    assert route_question("what is the formula of a triple integral?")["route"] == "knowledge"
+    assert route_question("explain recursion")["route"] == "knowledge"
+    assert route_question("who was Salvino D'Armate?")["route"] == "knowledge"
+    assert route_question("what is the difference between a stack and a queue?")["route"] == "knowledge"
+    assert route_question("¿cómo funciona un waveguide?")["route"] == "knowledge"
+    # Non-stealing:
+    assert route_question("what is my name?")["route"] == "personal"
+    assert route_question("prove that sqrt(2) is irrational")["route"] == "hard"
+    assert route_question("what is the current price of bitcoin?")["route"] == "current"
+    assert route_question("tell me a joke")["route"] == "daily"
+    assert route_question("I'm feeling bad")["route"] == "daily"
+    assert route_question("que dia es mañana?")["route"] == "date"
+
+
+def test_knowledge_forces_search_and_language_instruction():
+    from brain import ReasoningBrain
+    from tools import ToolExecutor
+
+    class Fake:
+        name = "gemini"
+        def __init__(self): self.calls = []
+        def available(self): return True
+        def chat(self, messages):
+            self.calls.append(messages)
+            return {"found": True, "answer": "La fotosíntesis usa luz.",
+                    "detail": "La fotosíntesis usa luz (Wikipedia).",
+                    "provider": "gemini", "error": ""}
+        def chat_with_tools(self, messages, tools):
+            raise AssertionError("knowledge must compose via chat")
+
+    searched = []
+    def _search(args):
+        searched.append(args)
+        return {"found": True, "kind": "search", "hud": "x",
+                "detail": "Fotosíntesis: luz y oxígeno",
+                "source_url": "https://example.com/foto"}
+    fake = Fake()
+    brain = ReasoningBrain(providers={"gemini": fake})
+    result = brain.reason("¿qué es la fotosíntesis?",
+                          tools=ToolExecutor(handlers={"web_search": _search}))
+    assert searched, "knowledge must search first"
+    assert result["route"] == "knowledge"
+    assert result["source_url"] == "https://example.com/foto"
+    prompt = fake.calls[0][-1]["content"]
+    assert "same language as the question" in prompt
+    assert "ONLY the search results" in prompt

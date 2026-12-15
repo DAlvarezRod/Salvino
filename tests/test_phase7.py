@@ -179,7 +179,7 @@ def test_daily_escalation_marker_reroutes_to_nemotron():
     nemotron = FakeTier("nemotron", reply="Deep answer.")
     brain = ReasoningBrain(providers={"gemini": gemini,
                                       "nemotron": nemotron})
-    result = brain.reason("explain quantum tunnelling simply",
+    result = brain.reason("help me think about quantum tunnelling",
                           tools=_executor())
     assert result["provider"] == "nemotron"
     assert result["escalated"] is True

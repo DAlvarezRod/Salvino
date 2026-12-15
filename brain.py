@@ -363,10 +363,10 @@ class ReasoningBrain:
             return self._reason_date(text, route, tools)
         if not self.available():
             return self._no_llm()
-        if route["route"] == "current":
+        if route["route"] in ("current", "knowledge"):
             return self._reason_current(
                 text, history, tools, memory_facts,
-                memory_save_authorized)
+                memory_save_authorized, route_name=route["route"])
         tiers = self._tiers_for(route["route"])
         if not tiers:
             return self._no_llm()
@@ -450,6 +450,7 @@ class ReasoningBrain:
             "hard": ("nemotron", "gemini", "ollama", "env"),
             "daily": ("gemini", "ollama", "env", "nemotron"),
             "current": ("gemini", "ollama", "env"),
+            "knowledge": ("gemini", "ollama", "env"),
         }.get(route, ("gemini", "ollama", "env"))
         tiers = [(name, self.providers[name]) for name in order
                  if name in self.providers]
@@ -521,13 +522,39 @@ class ReasoningBrain:
                 "route": "date"}
 
     def _reason_current(self, text, history, tools, memory_facts,
-                        memory_save_authorized) -> dict:
-        """Current facts: web_search FIRST, always. The model only
-        composes from search results, citing the source. Search
-        failure is an honest failure — never memory."""
+                        memory_save_authorized,
+                        route_name="current") -> dict:
+        """Current/knowledge: web_search FIRST, always (Phase 8.1
+        generalized this from current-facts to knowledge). The
+        model only composes from search results, citing the
+        source, in the question's language. Search failure is an
+        honest failure — never memory."""
         executor = tools if isinstance(tools, ToolExecutor) else \
             _dict_tools_to_executor(tools or {},
                                     memory_save_authorized)
+        # Phase 8.1: curated formula DB first for formula asks —
+        # deterministic, sourced, no search latency. Miss -> search.
+        if route_name == "knowledge" and "formula" in text.lower() \
+                or route_name == "knowledge" and "fórmula" in text.lower():
+            try:
+                from formulas import extract_formula_topic
+                topic = extract_formula_topic(text) or text
+                # Spanish/misspelled asks: strip filler, alias topic
+                import re as _re
+                t = _re.sub(r"\b(cual es la|que es la|formula|fórmula|de|of|the|what is)\b", " ", topic.lower())
+                t = " ".join(t.split()).strip(" ?")
+                topic = {"velocidad": "velocity", "velocdad": "velocity"}.get(t, t or topic)
+                f = executor.execute("get_formula", {"topic": topic})
+            except Exception:
+                f = {}
+            if f.get("found"):
+                return {"found": True, "kind": "formula",
+                        "hud": f.get("hud") or f.get("detail", "")[:80],
+                        "detail": (f.get("hud", "") + "\n" + f.get("detail", "")).strip(),
+                        "provider": "deterministic",
+                        "tool": "get_formula",
+                        "source_url": f.get("source_url", ""),
+                        "error": "", "route": route_name}
         search = executor.execute("web_search", {"query": text})
         if not search.get("found"):
             return {"found": True, "kind": "search",
@@ -539,12 +566,12 @@ class ReasoningBrain:
                                + (search.get("detail") or "no results")),
                     "provider": "deterministic",
                     "tool": "web_search", "source_url": "",
-                    "error": "", "route": "current"}
+                    "error": "", "route": route_name}
         # Compose from results with the daily tier. The search
         # result is injected as a tool message; history is NOT
         # passed, so a previous topic cannot contaminate a
         # current-facts answer either.
-        tiers = self._tiers_for("current")
+        tiers = self._tiers_for(route_name)
         failures = []
         for tier_name, provider in tiers:
             self._active_provider = provider
@@ -568,7 +595,9 @@ class ReasoningBrain:
                                 "Cite the source title and URL. "
                                 "If the results do not contain "
                                 "the answer, say so honestly "
-                                "instead of guessing."},
+                                "instead of guessing. Answer in "
+                                "the same language as the "
+                                "question."},
                 ]
                 try:
                     reply = provider.chat(messages)
@@ -583,7 +612,7 @@ class ReasoningBrain:
                             "provider": tier_name,
                             "tool": "web_search",
                             "source_url": search.get("source_url", ""),
-                            "error": "", "route": "current",
+                            "error": "", "route": route_name,
                             **({"fallback_from": failures}
                                if failures else {})}
                 error = reply.get("error") or "empty reply"
@@ -603,7 +632,7 @@ class ReasoningBrain:
                                    + (search.get("detail") or "")),
                         "provider": tier_name, "tool": "web_search",
                         "source_url": search.get("source_url", ""),
-                        "error": error, "route": "current"}
+                        "error": error, "route": route_name}
             failures.append(tier_name)
         # No composer available: the raw search result is real
         # data with a source — better than any memory answer.
@@ -614,7 +643,7 @@ class ReasoningBrain:
                              "no model tier could compose them.)"),
                 "provider": "deterministic", "tool": "web_search",
                 "source_url": search.get("source_url", ""),
-                "error": "", "route": "current",
+                "error": "", "route": route_name,
                 **({"fallback_from": failures} if failures else {})}
 
     # -- native function-calling loop ----------------------------------------

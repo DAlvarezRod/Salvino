@@ -28,7 +28,13 @@ sees the question:
                   (heuristic below). Nemotron 3 Ultra via NVIDIA
                   NIM, with ONLY the current message — no history,
                   no memory facts.
-5. ``daily``    — everything else. Gemini Flash-Lite, else local
+5. ``knowledge``— research-shaped questions (what is, explain,
+                  formula, who was, difference between, how does,
+                  define; EN+ES). Phase 8.1: first eval scored
+                  knowledge 6/10 because the daily tier answered
+                  from memory without citing. Like ``current``,
+                  web_search runs FIRST, always.
+6. ``daily``    — everything else. Gemini Flash-Lite, else local
                   Ollama offline fallback.
 
 Escalation: the daily tier may also signal a question is hard by
@@ -193,15 +199,32 @@ def is_hard_question(text: str) -> bool:
     return False
 
 
+# -- knowledge routing (Phase 8.1) ----------------------------------------------
+
+_KNOWLEDGE_RE = re.compile(
+    r"\b(what (is|are|was|were)|que (es|son|era|eran)|"
+    r"explain|explica|explicame|"
+    r"formula|"
+    r"who (was|is|were)|quien (fue|es|era)|"
+    r"difference between|diferencia entre|"
+    r"how (does|do|did)|como funciona|"
+    r"define|definicion de|meaning of|significado de)\b")
+
+
+def is_knowledge_question(text: str) -> bool:
+    """Research-shaped: definition/explanation/formula/history.
+    Runs after personal/hard/current, so it cannot steal those."""
+    return bool(_KNOWLEDGE_RE.search(normalize_text(text)))
+
+
 # -- the router -----------------------------------------------------------------
 
 def route_question(text: str) -> dict:
-    """{"route": date|current|personal|hard|daily, ...}.
+    """{"route": date|current|personal|hard|knowledge|daily}.
 
-    Order is the policy: date first (a date question mentioning
-    "today" is a date question), then current facts (search
-    before memory), then personal (privacy), then hard
-    (escalation), then daily.
+    Order is the policy: date, current (search before memory),
+    personal (privacy), hard (escalation), knowledge (search
+    before memory, Phase 8.1), then daily.
     """
     date = parse_date_route(text)
     if date is not None:
@@ -212,4 +235,6 @@ def route_question(text: str) -> dict:
         return {"route": "personal"}
     if is_hard_question(text):
         return {"route": "hard"}
+    if is_knowledge_question(text):
+        return {"route": "knowledge"}
     return {"route": "daily"}
