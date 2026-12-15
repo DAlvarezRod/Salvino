@@ -75,3 +75,34 @@ First eval 45/50, knowledge 6/10 (no source cited, Spanish term misses).
 Knowledge questions now route deterministically: formula DB first for
 formula asks, else web_search forced, compose citing source in the
 question's language. Expected: knowledge 9-10/10 on re-run.
+
+## Phase 8.2 — Wikipedia-first knowledge (Dec 15, 2026)
+
+The 8.1 re-run scored 43/50 (knowledge 4/10, current 10/10):
+DuckDuckGo answered back-to-back eval searches with a bot
+check, and knowledge — forced to search — honestly failed
+("I searched, but found nothing reliable"). The honesty design
+worked; the search provider was the bottleneck.
+
+Fix, approved by David (Wikipedia-first):
+
+- Knowledge route: formula DB first (unchanged), then
+  Wikipedia — topic extracted deterministically
+  (`routing.knowledge_topic`, EN+ES scaffolding stripped),
+  edition follows the question's language
+  (`WikipediaProvider.ask(..., language="es")` tries Spanish
+  Wikipedia first), answer composed from the extract citing
+  the Wikipedia URL, in the question's language. Wikipedia
+  miss -> the 8.1 web_search path, unchanged. Current facts
+  still search directly.
+- `web_search`: a blocked search (challenge page or HTTP
+  403/429) waits 2s (`sleep`/`retry_delay` injectable) and
+  retries exactly once before failing honestly. Non-blocked
+  failures do not retry.
+- Eval runner pacing: `--delay` (default 1.5s) between
+  search-hitting questions (current/knowledge routes,
+  including conversation turns); tests use delay=0 / fake
+  sleep.
+
+Expected on re-run: knowledge recovers toward 9-10/10, total
+toward 48+/50 — the scoreboard will say.

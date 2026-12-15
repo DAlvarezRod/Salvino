@@ -24,7 +24,13 @@ they fail honestly with the reason recorded, never a fake pass.
 
 Usage:
     python -m evals.run_evals [--category dates] [--limit 10]
-                              [--no-history]
+                              [--no-history] [--delay 1.5]
+
+Phase 8.2 pacing: questions that hit web search (current /
+knowledge routes, incl. conversation turns) are spaced by
+``--delay`` seconds (default 1.5) so the exam measures Salvino,
+not DuckDuckGo's bot-check rate limit — back-to-back searches
+dropped the Dec 15 re-run from 45 to 43/50.
 """
 
 from __future__ import annotations
@@ -102,11 +108,35 @@ def _default_answer_fn():
     return answer
 
 
-def run_evals(questions: list[dict], answer_fn=None) -> dict:
-    """Run *questions*, return the scored report dict."""
+def _hits_search(question: dict) -> bool:
+    """True when any turn routes to a searching route."""
+    if question.get("expected_route") in ("current", "knowledge"):
+        return True
+    try:
+        from routing import route_question
+        turns = question.get("turns") or [question["question"]]
+        return any(route_question(t)["route"]
+                   in ("current", "knowledge") for t in turns)
+    except Exception:
+        return False
+
+
+def run_evals(questions: list[dict], answer_fn=None,
+              delay: float = 1.5, sleep=time.sleep) -> dict:
+    """Run *questions*, return the scored report dict.
+
+    ``delay`` paces search-hitting questions (Phase 8.2): sleep
+    that long before each searching question after the first.
+    Tests pass delay=0 (or a fake sleep) — no real waiting.
+    """
     answer = answer_fn or _default_answer_fn()
     rows = []
+    searched = False
     for question in questions:
+        if delay and _hits_search(question):
+            if searched:
+                sleep(delay)
+            searched = True
         turns = question.get("turns") or [question["question"]]
         history: list[dict] = []
         result: dict = {}
@@ -199,6 +229,9 @@ def main(argv=None) -> int:
                         help="only the first N questions")
     parser.add_argument("--no-history", action="store_true",
                         help="do not append to evals/history.json")
+    parser.add_argument("--delay", type=float, default=1.5,
+                        help="seconds between search-hitting "
+                             "questions (default 1.5; 0 = none)")
     args = parser.parse_args(argv)
     questions = load_questions()
     if args.category:
@@ -206,7 +239,7 @@ def main(argv=None) -> int:
                      if q["category"] == args.category]
     if args.limit:
         questions = questions[:args.limit]
-    report = run_evals(questions)
+    report = run_evals(questions, delay=args.delay)
     print(format_report(report))
     if not args.no_history:
         append_history(report)

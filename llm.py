@@ -125,7 +125,11 @@ LLM_PROVIDER_NAMES = {"env-llm", "ollama", "gemini"}
 _QUESTION_PREFIXES = (
     r"^(what is|what are|what was|what were|who is|who was|"
     r"what is the formula for|the formula for|formula for|"
-    r"define|explain|tell me about|what does .* mean)\s+"
+    r"define|explain|tell me about|what does .* mean|"
+    r"qué es|que es|qué son|que son|quién es|quien es|"
+    r"quién fue|quien fue|cuál es la fórmula de|"
+    r"cual es la formula de|la fórmula de|explica|explícame|"
+    r"cómo funciona|como funciona|háblame de)\s+"
 )
 
 
@@ -167,10 +171,22 @@ class WikipediaProvider:
     def available(self) -> bool:
         return True
 
-    def ask(self, question: str) -> dict:
+    def ask(self, question: str, language: str | None = None) -> dict:
+        """Look *question* (or a bare topic) up on Wikipedia.
+
+        Phase 8.2: ``language="es"`` tries Spanish Wikipedia
+        FIRST (the knowledge route passes the question's
+        language), falling back to the English flow below on a
+        miss. Default/``"en"`` keeps the original behaviour:
+        English first, Spanish as a second chance.
+        """
         topic = topic_from_question(question)
         if not topic:
             return self._no_answer("wikipedia", "No topic in that question.")
+        if language == "es":
+            es = self._ask_spanish_wikipedia(topic)
+            if es.get("found"):
+                return es
         try:
             search_url = (
                 WIKI_SEARCH_URL + "?"

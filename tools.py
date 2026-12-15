@@ -230,6 +230,9 @@ TOOL_SCHEMAS: list[dict] = [
                     "topic": {
                         "type": "string", "minLength": 1,
                         "description": "The topic to look up."},
+                    "language": {
+                        "type": "string", "enum": ["en", "es"],
+                        "description": "Wikipedia edition to try first: 'es' for Spanish questions, 'en' for English."},
                 },
                 "required": ["topic"],
             },
