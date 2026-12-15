@@ -85,6 +85,7 @@ TOOL_DESCRIPTIONS = """\
 - translate(text, target_language) — translate between languages
 - get_capabilities — what you can do
 - get_memory(key?) — what you remember about the user
+- recall_memory(query) — search past episodes (daily log) when the user asks about the shared past; cite the date, never invent a past
 - save_memory(fact) — ONLY when the user explicitly asked to be remembered"""
 
 
@@ -165,6 +166,7 @@ _TEXT_TOOL_ALIASES = {
     "calc": "calculate_math",
     "capabilities": "get_capabilities",
     "memory": "get_memory",
+    "recall": "recall_memory",
     "remember": "save_memory",
 }
 
@@ -364,8 +366,13 @@ class ReasoningBrain:
         if not self.available():
             return self._no_llm()
         if route["route"] in ("current", "knowledge"):
+            # Phase 9 privacy: profile/episode memory is injected
+            # on personal/daily routes only. Research composition
+            # needs the source, not David's past — so memory does
+            # not ride along here either (hard/Nemotron already
+            # never sees it).
             return self._reason_current(
-                text, history, tools, memory_facts,
+                text, history, tools, "",
                 memory_save_authorized, route_name=route["route"])
         tiers = self._tiers_for(route["route"])
         if not tiers:
@@ -913,6 +920,7 @@ def _executor_to_legacy_dict(executor: ToolExecutor) -> dict:
                 "web_search": "query",
                 "calculate_math": "expression", "save_memory": "fact",
                 "translate": "text", "get_memory": "key",
+                "recall_memory": "query",
                 "get_capabilities": "language"}
     out: dict = {}
     for name, handler in executor.handlers.items():

@@ -29,6 +29,8 @@ KNOWN_COMMANDS = [
     "time", "battery", "what do you see", "clear", "exit", "quit",
     "listen", "remember", "solve", "calc", "derivative", "integral",
     "simplify", "limit", "missed", "teach",
+    # Phase 9 memory commands: list / delete / save the episode.
+    "memory", "forget", "save today",
 ]
 
 # Phase 1.5: exit aliases — "bye"/"close" must exit like "exit".
@@ -88,8 +90,8 @@ def parse_command(raw: str) -> ParsedCommand:
 
     # Stage 3 — prefix / argument parsing.
     for name in ("what do you see", "translate", "look", "ask",
-                 "remember", "solve", "calc", "derivative", "integral",
-                 "simplify", "limit", "teach"):
+                 "remember", "forget", "solve", "calc", "derivative",
+                 "integral", "simplify", "limit", "teach"):
         if lower.startswith(name + " "):
             return ParsedCommand(name=name, args=text[len(name):].strip(), raw=raw)
         if lower.startswith(name):

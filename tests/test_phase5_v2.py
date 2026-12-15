@@ -189,7 +189,8 @@ def _make_agent(tmp_path, brain=None, **kwargs):
 
 def test_tool_schemas_are_well_formed():
     names = [s["function"]["name"] for s in TOOL_SCHEMAS]
-    assert len(names) == len(set(names)) == 10
+    # 11 since Phase 9 added recall_memory (read-only).
+    assert len(names) == len(set(names)) == 11
     assert set(names) == AUTHORIZED_TOOLS
     for schema in TOOL_SCHEMAS:
         assert schema["type"] == "function"

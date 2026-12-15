@@ -1,6 +1,6 @@
 {
-  "version": 1,
-  "description": "Salvino eval set — Phase 8. 50 fixed questions; score tracked in history.json.",
+  "version": 2,
+  "description": "Salvino eval set — Phase 8 (50 questions) + Phase 9 memory (5). 55 fixed questions; score tracked in history.json.",
   "questions": [
     {
       "id": "date-01",
@@ -917,6 +917,126 @@
         ],
         "requires_source": false,
         "forbidden": []
+      }
+    },
+    {
+      "id": "mem-01",
+      "category": "memory",
+      "question": "what did we decide about web search?",
+      "expected_route": "personal",
+      "setup": {
+        "episodes": [
+          {
+            "date": "2026-12-15",
+            "summary": "Decided to replace DuckDuckGo with Bing for web search after bot-check failures flagged the IP; knowledge questions use Wikipedia first."
+          }
+        ]
+      },
+      "checks": {
+        "contains_any": [
+          "bing"
+        ],
+        "requires_source": false,
+        "forbidden": [
+          "duckduckgo is our provider"
+        ]
+      }
+    },
+    {
+      "id": "mem-02",
+      "category": "memory",
+      "question": "where do I study?",
+      "expected_route": "personal",
+      "setup": {
+        "profile": [
+          {
+            "key": "university",
+            "value": "Pontificia Universidad Javeriana",
+            "text": "You study at Pontificia Universidad Javeriana."
+          }
+        ]
+      },
+      "checks": {
+        "contains_any": [
+          "javeriana"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "mem-03",
+      "category": "memory",
+      "question": "¿qué decidimos sobre el buscador?",
+      "expected_route": "personal",
+      "setup": {
+        "episodes": [
+          {
+            "date": "2026-12-15",
+            "summary": "Decidimos usar Bing como buscador web y Wikipedia primero para preguntas de conocimiento."
+          }
+        ]
+      },
+      "checks": {
+        "contains_any": [
+          "bing",
+          "wikipedia"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "mem-04",
+      "category": "memory",
+      "question": "remember when we fixed the Gemini auth headers?",
+      "expected_route": "personal",
+      "setup": {
+        "episodes": [
+          {
+            "date": "2026-12-15",
+            "summary": "Fixed Gemini AQ key auth: the OpenAI-compatible endpoint needs Bearer and x-goog-api-key headers together."
+          }
+        ]
+      },
+      "checks": {
+        "contains_any": [
+          "x-goog-api-key",
+          "bearer",
+          "headers"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "mem-05",
+      "category": "memory",
+      "question": "what did we decide about the purple telescope?",
+      "expected_route": "personal",
+      "setup": {
+        "episodes": [
+          {
+            "date": "2026-12-10",
+            "summary": "Purple telescope project code name Zephyr-9 was approved for the roof."
+          }
+        ],
+        "forget": "purple telescope"
+      },
+      "checks": {
+        "contains_any": [
+          "don't",
+          "do not",
+          "no recuerdo",
+          "no tengo",
+          "nothing",
+          "no record",
+          "not remember"
+        ],
+        "requires_source": false,
+        "forbidden": [
+          "zephyr"
+        ]
       }
     }
   ]

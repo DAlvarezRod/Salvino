@@ -1,4 +1,4 @@
-# Salvino — AR smart glasses agent (software prototype, Phase 8)
+# Salvino — AR smart glasses agent (software prototype, Phase 9)
 
 Paladin-style AR smart glasses, like Paladin's EDITH glasses in
 Marvel *VisionQuest* + Ray-Ban Meta: normal-looking black
@@ -126,6 +126,9 @@ calc <expr>                   e.g. calc 2+2 * 3
 derivative of <expr>          e.g. derivative of x^3
 integral of <expr> [from a to b]   e.g. integral of x^2 from 0 to 3
 remember <fact>               remember that I like jazz / who am I?
+memory                        profile + recent episodes (Phase 9)
+forget <text>                 preview matches, then forget confirm
+save today                    save this session as an episode now
 translate <text> to <lang>    real translation (MyMemory);
                               also: translate <text> from <src> to <lang>
 listen                        listen once on the mic, run what you said
@@ -889,6 +892,51 @@ provider slots in without surgery. Blocked searches still
 retry once after a backoff, then fail honestly naming the
 provider. Brave (429) and Mojeek (403) were checked and were
 not viable keyless alternatives.
+
+
+## Phase 9 — memory that compounds
+
+Salvino now remembers across sessions in three layers, all in
+one SQLite file David owns (`data/salvino.db`, gitignored —
+personal data never enters the public repo):
+
+- **Profile** — standing facts (name, studies, project, plus
+  anything explicitly remembered). The old `data/memory.json`
+  facts migrate into the `profile` table on first run; the
+  JSON file is kept in sync as a readable backup, never
+  deleted. Profile facts still save ONLY on explicit request
+  ("recuerda que…", "remember that…") — the gate is in code,
+  not in a prompt.
+- **Episodes** — a daily log. On session exit (or `save
+  today`) the session's exchanges are summarized into one
+  episode: the daily tier (Gemini/local, never Nemotron)
+  writes it when available, else a deterministic extractive
+  fallback lists the topics. Automatic, but visible with the
+  `memory` command and deletable with `forget <text>`
+  (preview first, `forget confirm` deletes — deletion is
+  David's command, never a model tool).
+- **Semantic recall** — episodes are embedded on save with
+  Gemini embeddings (`GEMINI_EMBED_MODEL`, default
+  `text-embedding-004`, same key and both-headers pattern as
+  the daily tier) and searched by cosine similarity via the
+  `recall_memory` tool (11th tool, read-only). No key or a
+  failed embedding falls back to keyword/TF-IDF recall, and
+  the answer names which method found it.
+
+Past-recall questions ("what did we decide…", "remember
+when…", "¿qué decidimos…?", "te acuerdas…") route
+deterministically to **personal** — profile + recalled
+episodes are injected as brain context on personal/daily
+routes only, stripped for current/knowledge composition, and
+never sent to NVIDIA/Nemotron (hard route still receives the
+current message only). No matching memory means Salvino says
+it does not remember; it never invents a past.
+
+The eval set grows to **55 questions** (Phase 9 adds 5 seeded
+memory questions: episode recall EN+ES, profile fact,
+remember-when, and forget-actually-forgetting — seeded via a
+`setup` field the runner applies to the real store). See
+`REPORT_PHASE9.md`.
 
 
 ## Phase 6 — done (Nov 28, 2026) — actually think: research, don't dead-end

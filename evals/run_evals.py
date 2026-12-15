@@ -1,6 +1,6 @@
 """Eval runner — Phase 8: 'smarter' becomes a number.
 
-Runs the fixed 50-question set (``evals/questions.json``) through
+Runs the fixed 55-question set (``evals/questions.json``) through
 Salvino's real brain pipeline and grades each answer with checks a
 program can verify:
 
@@ -11,7 +11,7 @@ program can verify:
   (``contains_any``; empty list = no term check)
 * no forbidden term appears (contamination / invented certainty)
 
-Latency is measured per question. The score prints as X/50 with a
+Latency is measured per question. The score prints as X/55 with a
 per-category breakdown, and a dated record is appended to
 ``evals/history.json`` so the score is tracked over time — every
 future change (model, routing rule, memory) is measured against
@@ -95,6 +95,14 @@ def _default_answer_fn():
     One Agent for the whole run; conversation history is passed
     explicitly per question so multi-turn sequences keep context
     and single questions start clean.
+
+    Phase 9: memory questions carry a ``setup`` field (seeded
+    profile facts / episodes, optionally a forget) applied to
+    the agent's real memory store before the question runs —
+    the exam measures recall of a known past, and forget
+    actually forgetting. Seeded rows stay in David's store
+    afterwards (visible via `memory`, deletable via `forget`),
+    like any episode.
     """
     from agent import Agent
     agent = Agent()
@@ -103,8 +111,22 @@ def _default_answer_fn():
         return agent.brain.reason(
             text, history=history,
             tools=agent._brain_executor(text),
-            memory_facts=agent.memory.summary())
+            memory_facts=agent.memory.context_for(text))
 
+    def setup(question: dict) -> None:
+        spec = question.get("setup") or {}
+        for fact in spec.get("profile") or []:
+            agent.memory.set_profile(
+                fact["key"], fact["value"],
+                fact.get("text", ""))
+        for episode in spec.get("episodes") or []:
+            agent.memory.add_episode(
+                episode["summary"],
+                date=episode.get("date"))
+        if spec.get("forget"):
+            agent.memory.forget(spec["forget"])
+
+    answer.setup = setup
     return answer
 
 
@@ -137,6 +159,14 @@ def run_evals(questions: list[dict], answer_fn=None,
             if searched:
                 sleep(delay)
             searched = True
+        # Phase 9 memory seeding (no-op for other categories /
+        # injected fakes without a setup hook).
+        setup_hook = getattr(answer, "setup", None)
+        if callable(setup_hook) and question.get("setup"):
+            try:
+                setup_hook(question)
+            except Exception:
+                pass  # grading will show the failure honestly
         turns = question.get("turns") or [question["question"]]
         history: list[dict] = []
         result: dict = {}
@@ -220,7 +250,7 @@ def format_report(report: dict) -> str:
 
 def main(argv=None) -> int:
     parser = argparse.ArgumentParser(
-        description="Run Salvino's 50-question eval set.")
+        description="Run Salvino's 55-question eval set.")
     parser.add_argument("--category",
                         help="only this category "
                              "(dates/current/knowledge/personal/"
