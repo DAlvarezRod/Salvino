@@ -58,6 +58,37 @@ def llm_timeout() -> float:
         return 60.0
 
 
+def classify_llm_error(error: str) -> str:
+    """Phase 7 fallback policy, as a pure function of the error.
+
+    Returns "auth" (invalid key: HTTP 400/401/403 — STOP, honest
+    error, never silently downgrade to another tier, because a
+    bad key is a configuration problem David must see),
+    "quota" (HTTP 429 daily quota — fall to next tier with a
+    note), "connection" (unreachable/timeout/5xx — fall to next
+    tier with a note), or "other" (malformed reply etc. — also
+    falls through; a broken tier should not take Salvino down).
+    """
+    text = str(error or "")
+    m = __import__("re").search(r"HTTP (\d{3})", text)
+    if m:
+        code = int(m.group(1))
+        if code in (400, 401, 403):
+            return "auth"
+        if code == 429:
+            return "quota"
+        if code >= 500:
+            return "connection"
+        return "other"
+    low = text.lower()
+    if any(w in low for w in ("api key", "unauthorized", "forbidden",
+                              "invalid key", "authentication")):
+        return "auth"
+    if any(w in low for w in ("quota", "rate limit", "too many")):
+        return "quota"
+    return "connection"
+
+
 def parse_openai_tool_calls(message: dict) -> tuple[list[dict], str]:
     """(tool_calls, error) from an OpenAI-shaped message.
 
@@ -726,8 +757,8 @@ class GeminiProvider(EnvLLMProvider):
     Env vars (never hardcode these):
       GEMINI_API_KEY — the key from Google AI Studio (the same key
         David already uses for Casper).
-      GEMINI_MODEL or LLM_MODEL — default ``gemini-2.5-flash``
-        (David's Casper default).
+      GEMINI_MODEL or LLM_MODEL — default ``gemini-3.5-flash-lite``
+        (David's Casper daily tier, Phase 7).
 
     Caveat, stated honestly: Google calls this compatibility layer
     a beta, and it only covers Chat Completions (not the newer
@@ -743,11 +774,62 @@ class GeminiProvider(EnvLLMProvider):
         self.api_key = os.environ.get("GEMINI_API_KEY") or ""
         self.model = (os.environ.get("GEMINI_MODEL")
                       or os.environ.get("LLM_MODEL")
-                      or "gemini-2.5-flash")
+                      or "gemini-3.5-flash-lite")
         self.base_url = "https://generativelanguage.googleapis.com/v1beta/openai"
 
     def available(self) -> bool:
         return bool(self.api_key)
+
+
+class NvidiaProvider(EnvLLMProvider):
+    """Nemotron 3 Ultra via NVIDIA NIM — Phase 7 hard tier.
+
+    NVIDIA's hosted NIM endpoint is OpenAI-compatible:
+    ``https://integrate.api.nvidia.com/v1/chat/completions`` with
+    ``Authorization: Bearer <NVIDIA_API_KEY>``. Same transport as
+    EnvLLMProvider; different base URL, key, and model.
+
+    PRIVACY RULE (enforced in brain.py routing, stated here so it
+    is never lost): NVIDIA's free tier logs inputs/outputs. This
+    provider must only ever receive the CURRENT message — never
+    conversation history, never memory facts, never personal
+    questions. Personal turns route to Gemini only.
+
+    Env vars (never hardcode these):
+      NVIDIA_API_KEY — the key from build.nvidia.com.
+      NVIDIA_MODEL — default ``nvidia/nemotron-3-ultra-550b-a55b``
+        (Nemotron 3 Ultra, the model Casper uses for hard
+        reasoning; override if NVIDIA renames it).
+    """
+
+    name = "nemotron"
+
+    def __init__(self, urlopen=None) -> None:
+        super().__init__(urlopen=urlopen)
+        self.api_key = os.environ.get("NVIDIA_API_KEY") or ""
+        self.model = (os.environ.get("NVIDIA_MODEL")
+                      or "nvidia/nemotron-3-ultra-550b-a55b")
+        self.base_url = "https://integrate.api.nvidia.com/v1"
+
+    def available(self) -> bool:
+        return bool(self.api_key)
+
+
+def tier_providers(urlopen=None) -> dict:
+    """Phase 7 tiers by name: gemini (daily/personal), nemotron
+    (hard, current-message-only), ollama (offline local), env
+    (any other OpenAI-compatible key). Only configured providers
+    are included; routing decides which tier a question may use.
+    """
+    tiers = {}
+    for key, provider in (
+            ("gemini", GeminiProvider(urlopen=urlopen)),
+            ("nemotron", NvidiaProvider(urlopen=urlopen)),
+            ("ollama", OllamaProvider(urlopen=urlopen)),
+            ("env", EnvLLMProvider(urlopen=urlopen))):
+        if provider.available():
+            tiers[key] = provider
+    return tiers
 
 
 def default_llm_provider(urlopen=None):

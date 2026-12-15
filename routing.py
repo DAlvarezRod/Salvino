@@ -1,0 +1,215 @@
+"""Deterministic routing — Phase 7: tiered brain.
+
+Lesson from Dec 13 live validation: tool *availability* is not
+tool *use*. llama3.2:3b had web_search and a prompt telling it to
+research, and still answered a Bitcoin-price question from memory
+("None, I don't have that information"), then answered the next
+question ("que dia es mañana?") about Bitcoin — context
+contamination. A prompt is a suggestion the model weighs; routing
+is a rule the program enforces.
+
+So known categories are decided HERE, in code, before any model
+sees the question:
+
+1. ``date``     — date/time questions (EN+ES, incl. relative
+                  shifts: "hace 32 años", "in 80 days") always run
+                  the date tools. The model never decides, so a
+                  previous topic can never contaminate the answer.
+2. ``current``  — current-facts questions (price, news, weather,
+                  scores, exchange rates, "today/hoy/actual/
+                  current/latest") always run web_search FIRST;
+                  the model only composes from the results, citing
+                  the source. Search failure = honest failure,
+                  never an answer from memory.
+3. ``personal`` — questions about David / saved memory. Gemini
+                  only (or local Ollama); NEVER NVIDIA, whose free
+                  tier logs inputs/outputs.
+4. ``hard``     — hard reasoning / research synthesis / coding
+                  (heuristic below). Nemotron 3 Ultra via NVIDIA
+                  NIM, with ONLY the current message — no history,
+                  no memory facts.
+5. ``daily``    — everything else. Gemini Flash-Lite, else local
+                  Ollama offline fallback.
+
+Escalation: the daily tier may also signal a question is hard by
+starting its reply with ``[ESCALATE]``; the brain then re-routes
+that one message to Nemotron (current message only). Heuristic
+detection catches the obvious cases up front; the marker covers
+the rest. Both are deliberately simple and documented — Phase 8's
+eval set will measure whether they earn their keep.
+"""
+
+from __future__ import annotations
+
+import re
+
+from language import (date_shift as _relative_day_shift,
+                      detect_language, is_date_time_question,
+                      normalize_text)
+
+# -- date routing ------------------------------------------------------------
+
+_UNIT_WORDS = {
+    "dia": "days", "dias": "days", "day": "days", "days": "days",
+    "semana": "weeks", "semanas": "weeks",
+    "week": "weeks", "weeks": "weeks",
+    "mes": "months", "meses": "months",
+    "month": "months", "months": "months",
+    "ano": "years", "anos": "years",
+    "year": "years", "years": "years",
+}
+
+# "hace 32 años" / "32 years ago" -> -32 years
+# "dentro de 80 días" / "in 80 days" / "80 days from now" -> +80 days
+_SHIFT_RE = re.compile(
+    r"(?:hace|dentro de|en|in|within)?\s*(\d+)\s+"
+    r"(dias?|semanas?|mes(?:es)?|anos?|days?|weeks?|months?|years?)\b"
+    r"(\s+(?:ago|from now|despues|later))?")
+_PAST_RE = re.compile(r"\b(hace|ago|fue|was|ayer|yesterday|pasado|last)\b")
+_DATE_WORDS_RE = re.compile(
+    r"\b(dia|fecha|date|day|hora|time|hoy|today|manana|tomorrow|"
+    r"ayer|yesterday|cuando|when)\b")
+
+
+def parse_date_route(text: str) -> dict | None:
+    """Date-tool arguments for a date/time question, else None.
+
+    Returns {"tool": "get_datetime"|"date_shift", "args": {...}}.
+    Relative words (mañana/tomorrow/ayer/...) and explicit shifts
+    ("hace 32 años", "in 80 days") become date_shift; a plain
+    "what time/day is it" becomes get_datetime.
+    """
+    norm = normalize_text(text)
+    lang = detect_language(text)
+    shift_match = _SHIFT_RE.search(norm)
+    if shift_match and (_DATE_WORDS_RE.search(norm)
+                        or _PAST_RE.search(norm)
+                        or "dentro" in norm or "from now" in norm):
+        amount = int(shift_match.group(1))
+        unit = _UNIT_WORDS[shift_match.group(2)]
+        past = bool(_PAST_RE.search(norm)) and "dentro" not in norm \
+            and "from now" not in norm
+        if past:
+            amount = -amount
+        return {"tool": "date_shift",
+                "args": {"unit": unit, "amount": amount,
+                         "language": lang}}
+    if is_date_time_question(text):
+        rel = _relative_day_shift(text)
+        if rel:
+            return {"tool": "date_shift",
+                    "args": {"unit": "days", "amount": rel,
+                             "language": lang}}
+        return {"tool": "get_datetime", "args": {"language": lang}}
+    # Bare relative follow-ups: "¿y mañana?", "and yesterday?"
+    if re.fullmatch(r"[\s¿?yand,]*"
+                    r"(manana|tomorrow|ayer|yesterday|"
+                    r"pasado manana|day after tomorrow)[\s?]*", norm):
+        rel = _relative_day_shift(text)
+        if rel:
+            return {"tool": "date_shift",
+                    "args": {"unit": "days", "amount": rel,
+                             "language": lang}}
+    return None
+
+
+# -- current-facts routing ----------------------------------------------------
+
+_CURRENT_RE = re.compile(
+    r"\b(price|precio|cotizacion|exchange rate|tipo de cambio|"
+    r"tasa de cambio|dolar|dollar|bitcoin|btc|ethereum|"
+    r"weather|clima|temperatura|forecast|pronostico|"
+    r"news|noticias|titulares|headlines|"
+    r"score|marcador|resultado del partido|"
+    r"current|currently|actual|actualmente|latest|ultima|ultimo|"
+    r"right now|ahora mismo|en este momento|"
+    r"stock|bolsa|acciones|trm)\b")
+_TODAY_RE = re.compile(r"\b(today|hoy)\b")
+
+
+def is_current_facts_question(text: str) -> bool:
+    """Needs live data: prices, news, weather, scores, rates,
+    or an explicit today/hoy/current marker on a factual ask."""
+    norm = normalize_text(text)
+    if _CURRENT_RE.search(norm):
+        return True
+    # "what happened today" / "que paso hoy" — today as a fact
+    # anchor, not a date question (date routing ran first).
+    if _TODAY_RE.search(norm) and re.search(
+            r"\b(what|que|happened|paso|pasando|going on|"
+            r"hay|is there)\b", norm):
+        return True
+    return False
+
+
+# -- personal routing ----------------------------------------------------------
+
+_PERSONAL_RE = re.compile(
+    r"\b(my name|mi nombre|who am i|quien soy|"
+    r"what do you (know|remember) about me|"
+    r"que (sabes|recuerdas) de mi|"
+    r"remember about me|recuerdas de mi|"
+    r"my (studies|career|university|project|schedule|age|"
+    r"birthday|email)|"
+    r"mi (carrera|universidad|proyecto|horario|edad|cumpleanos|"
+    r"correo)|"
+    r"where do i (study|live|work)|donde (estudio|vivo|trabajo)|"
+    r"what am i (studying|building|working on)|"
+    r"que estoy (estudiando|construyendo|haciendo))\b")
+
+
+def is_personal_question(text: str) -> bool:
+    """About David / saved memory — Gemini only, never NVIDIA."""
+    return bool(_PERSONAL_RE.search(normalize_text(text)))
+
+
+# -- hard-question heuristic (escalation) --------------------------------------
+
+_HARD_RE = re.compile(
+    r"\b(prove|proof|demuestra|demostracion|"
+    r"derive|derivation|deduce|"
+    r"debug|refactor|implement|algorithm|algoritmo|"
+    r"complexity|complejidad|big o|"
+    r"compare and contrast|compara|trade-?offs?|"
+    r"design (a|an|the)|disena|architecture|arquitectura|"
+    r"step by step|paso a paso|"
+    r"write (a|an|the) (function|program|script|code)|"
+    r"escribe (una|un|el) (funcion|programa|script|codigo)|"
+    r"explain in depth|explica en detalle|"
+    r"analyze|analiza|evaluate|evalua)\b")
+
+
+def is_hard_question(text: str) -> bool:
+    """Heuristic: proof/coding/design/analysis asks, or a long
+    multi-part question. Deliberately conservative — the daily
+    tier's [ESCALATE] marker is the second chance."""
+    norm = normalize_text(text)
+    if _HARD_RE.search(norm):
+        return True
+    # Long multi-part questions: >40 words with 2+ question marks
+    # or explicit sub-parts.
+    if len(norm.split()) > 40 and norm.count("?") >= 2:
+        return True
+    return False
+
+
+# -- the router -----------------------------------------------------------------
+
+def route_question(text: str) -> dict:
+    """{"route": date|current|personal|hard|daily, ...}.
+
+    Order is the policy: date first (a date question mentioning
+    "today" is a date question), then current facts (search
+    before memory), then personal (privacy), then hard
+    (escalation), then daily.
+    """
+    date = parse_date_route(text)
+    if date is not None:
+        return {"route": "date", **date}
+    if is_current_facts_question(text):
+        return {"route": "current"}
+    if is_personal_question(text):
+        return {"route": "personal"}
+    if is_hard_question(text):
+        return {"route": "hard"}
+    return {"route": "daily"}

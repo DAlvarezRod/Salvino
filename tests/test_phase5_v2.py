@@ -377,8 +377,11 @@ def test_native_brain_calls_date_tool_and_composes():
                           tools=_executor(language="es"))
     assert result["found"] is True
     assert "martes 17 de noviembre de 2026" in result["detail"]
-    assert result["provider"] == "fake-native-llm"
+    # Phase 7: date routing is deterministic — the model is
+    # never consulted, so it can never contaminate the answer.
+    assert result["provider"] == "deterministic"
     assert result["tool"] == "date_shift"  # the native tool name
+    assert brain.provider.calls == []
 
 
 def test_native_brain_answers_32_years_ago():
@@ -564,7 +567,7 @@ def test_native_brain_invalid_args_are_fed_back_and_corrected():
 def test_native_brain_max_iterations_stops_a_looping_model(monkeypatch):
     monkeypatch.setenv("SALVINO_MAX_TOOL_ITERATIONS", "3")
     brain = ReasoningBrain(provider=ExplodingNativeLLM({}))
-    result = brain.reason("what time is it?", tools=_executor())
+    result = brain.reason("tell me something", tools=_executor())
     assert result["found"] is True
     # It stopped after 3 tool rounds and answered with the last
     # real tool result instead of looping forever.
@@ -594,15 +597,12 @@ def test_native_brain_provider_exception_never_crashes():
 
 def test_native_brain_sends_history_and_memory_to_the_model():
     brain = _native_brain({
-        "¿y mañana?": {
-            "content": "",
-            "tool_calls": [{"name": "date_shift",
-                            "arguments": {"unit": "days", "amount": 1}}]},
+        "cuentame algo": {"content": "Claro.", "tool_calls": []},
     })
     history = [{"role": "user", "content": "¿Qué día es hoy?"},
                {"role": "assistant",
                 "content": "Hoy es lunes 16 de noviembre de 2026"}]
-    result = brain.reason("¿y mañana?", history=history,
+    result = brain.reason("cuentame algo", history=history,
                           tools=_executor(language="es"),
                           memory_facts="Your name is David.")
     assert result["found"] is True
@@ -763,7 +763,7 @@ def test_contextual_date_chain(tmp_path):
         shift_date(now, "years", -32), "es", "years", -32)
     out1, _ = agent.handle("¿Qué día es mañana?")
     assert tomorrow in out1
-    assert "Reasoned by fake-native-llm" in out1
+    assert "deterministic routing" in out1  # Phase 7
     out2, _ = agent.handle("¿y dentro de 80 días?")
     assert in_80 in out2
     out3, _ = agent.handle("¿y hace 32 años?")
@@ -771,10 +771,9 @@ def test_contextual_date_chain(tmp_path):
     # the full weekday-bearing Spanish date it produced — year,
     # weekday, and language all in one dynamic expectation.
     assert thirty_two_years_ago in out3
-    # The history actually reached the model on the third turn.
-    messages, _ = agent.brain.provider.calls[-1]
-    assert any("80 días" in m.get("content", "")
-               for m in messages if m["role"] == "user")
+    # Phase 7: the whole chain is deterministic — the model was
+    # never consulted, so history cannot contaminate a date.
+    assert agent.brain.provider.calls == []
 
 
 def test_classifier_never_runs_with_native_llm(tmp_path):

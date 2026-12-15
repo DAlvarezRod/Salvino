@@ -351,7 +351,7 @@ def test_gemini_provider_mocked_chat(monkeypatch):
                                 "/v1beta/openai/chat/completions")
         assert req.headers["Authorization"] == "Bearer gemini-test-key"
         body = json.loads(req.data.decode("utf-8"))
-        assert body["model"] == "gemini-2.5-flash"
+        assert body["model"] == "gemini-3.5-flash-lite"  # Phase 7 daily tier
         return FakeResponse({"choices": [{"message": {
             "content": "Hola, David. ¿Qué necesitas?"}}]})
 
@@ -462,7 +462,12 @@ def test_davids_eight_inputs_with_mocked_llm(tmp_path, text, card, needle):
     assert should_exit is False, out
     assert card in out, out
     assert "HMM" not in out, out
-    assert "Reasoned by fake-llm" in out, out
+    # Phase 7: the date input is deterministic-routed, the
+    # other seven are reasoned by the (fake) LLM.
+    if text == "que dia es mañana?":
+        assert "deterministic routing" in out, out
+    else:
+        assert "Reasoned by fake-llm" in out, out
     expected = _tomorrow_es() if text == "que dia es mañana?" else needle
     assert expected in out, out
 
