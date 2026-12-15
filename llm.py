@@ -785,8 +785,9 @@ class GeminiProvider(EnvLLMProvider):
     def _headers(self) -> dict:
         # New AQ. authorization keys (2026) fail as Bearer on the
         # OpenAI-compatible endpoint (HTTP 400 Invalid Auth key);
-        # x-goog-api-key is the documented header for them.
+        # x-goog-api-key plus Bearer together (live-verified Dec 15).
         return {"Content-Type": "application/json",
+                "Authorization": f"Bearer {self.api_key}",
                 "x-goog-api-key": self.api_key}
 
 
