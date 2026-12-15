@@ -78,7 +78,7 @@ from learning import MissedLog, parse_teach, teach as teach_intent
 from llm import WikipediaProvider, ask_question, ask_with_reasoning
 from reasoning import CONFIDENCE_THRESHOLD, IntentClassifier
 from math_solver import is_math_input, looks_like_question, solve_math
-from memory import PersonalMemory
+from memory import PersonalMemory, extractive_summary
 from persona import greet, respond_personal
 from phone_client import PhoneClient
 from spell import correct_command, correct_text
@@ -113,7 +113,7 @@ HELP_TEXT = (
 HELP_LINES = [
     "help | look <desc> | photo",
     "record | ask <q> | math | translate",
-    "remember | listen | missed | teach",
+    "memory | forget | listen | teach",
 ]
 
 
@@ -180,7 +180,8 @@ class Agent:
                  llm_provider=None, urlopen=None,
                  voice_recognizer=None, memory_path=None,
                  conversation_path=None, classifier=None,
-                 missed_path=None, brain=None) -> None:
+                 missed_path=None, brain=None,
+                 memory_db_path=None, embedder=None) -> None:
         self.name = AGENT_NAME
         self.camera = camera or Camera()
         self.battery = SIMULATED_BATTERY_PERCENT
@@ -192,7 +193,16 @@ class Agent:
         self.voice_recognizer = voice_recognizer
         # Phase 1.5: personal memory + conversation memory.
         # memory_path lets tests use a temp file instead of the real one.
-        self.memory = PersonalMemory(memory_path) if memory_path else PersonalMemory()
+        # Phase 9: profile + episodes in SQLite (data/salvino.db
+        # beside memory.json); tests inject tmp paths + a fake
+        # embedder so recall is hermetic.
+        self.memory = PersonalMemory(
+            memory_path, db_path=memory_db_path, embedder=embedder)
+        # This session's exchanges, for the episode saved on
+        # exit / `save today` (Phase 9). Separate from the
+        # persisted last-8 conversation window.
+        self.session_exchanges: list[dict] = []
+        self._pending_forget: str | None = None
         # Phase 2: conversation memory (last 6 exchanges, persisted)
         # and the phone split-compute client (local stub in Phase 2).
         self.conversation = (ConversationMemory(conversation_path)
@@ -217,6 +227,104 @@ class Agent:
     def _drain_battery(self) -> None:
         self.battery = max(0, self.battery - BATTERY_DRAIN_PER_CAPTURE)
 
+    def _record_exchange(self, question: str, answer: str) -> None:
+        """Conversation window + this session's episode material."""
+        self.conversation.record(question, answer)
+        self.session_exchanges.append(
+            {"user": str(question)[:500],
+             "assistant": str(answer)[:500]})
+
+    def save_today_episode(self) -> dict | None:
+        """Summarize this session into one episode (Phase 9).
+
+        The daily tier (Gemini/local — never Nemotron: the
+        summary contains personal conversation) writes it when
+        available; otherwise the deterministic extractive
+        fallback lists the topics. Either way the episode is
+        visible via `memory` and deletable via `forget`.
+        Returns the stored episode, or None when there is
+        nothing to save.
+        """
+        if not self.session_exchanges:
+            return None
+        summary = ""
+        providers = getattr(self.brain, "providers", {}) or {}
+        for tier in ("gemini", "ollama", "env"):
+            provider = providers.get(tier)
+            if provider is None or not hasattr(provider, "chat"):
+                continue
+            transcript = "\n".join(
+                f"David: {ex['user']}\nSalvino: {ex['assistant']}"
+                for ex in self.session_exchanges[-12:])
+            try:
+                reply = provider.chat([
+                    {"role": "system",
+                     "content": "Summarize this session between "
+                                "David and his assistant Salvino "
+                                "in 1-2 sentences for a daily "
+                                "memory log: what was discussed, "
+                                "decided, or learned. Facts only, "
+                                "no invention."},
+                    {"role": "user", "content": transcript}])
+            except Exception:
+                reply = {}
+            text = (reply.get("detail")
+                    or reply.get("content") or "").strip()
+            if reply.get("found") and text:
+                summary = " ".join(text.split())[:600]
+                break
+        if not summary:
+            summary = extractive_summary(self.session_exchanges)
+        if not summary:
+            return None
+        episode = self.memory.add_episode(summary)
+        if episode is not None:
+            self.session_exchanges = []
+        return episode
+
+    def _forget_command(self, args: str) -> str:
+        """`forget <text>` — preview, confirm, then delete.
+
+        Deletion is David's explicit command, never a model
+        tool. First call lists exactly what matches; only
+        `forget confirm` deletes it. `forget cancel` backs out.
+        """
+        text = (args or "").strip()
+        if text.lower() == "confirm" and self._pending_forget:
+            deleted = self.memory.forget(self._pending_forget)
+            self._pending_forget = None
+            lines = [f"- profile: {f['key']} = {f['value']}"
+                     for f in deleted["profile"]]
+            lines += [f"- episode [{e['date']}]: {e['summary']}"
+                      for e in deleted["episodes"]]
+            return render_response_with_detail(
+                self.name, "Memory", "Forgotten.",
+                "Deleted:\n" + ("\n".join(lines) or "- (nothing)"))
+        if text.lower() in ("cancel", "confirm", "", "it", "that",
+                            "esto", "eso"):
+            self._pending_forget = None
+            return render_response_with_detail(
+                self.name, "Memory", "Forget what?",
+                "Use: forget <text> — I will list what matches "
+                "and ask you to confirm before deleting.")
+        preview = self.memory.preview_forget(text)
+        if not preview["profile"] and not preview["episodes"]:
+            self._pending_forget = None
+            return render_response_with_detail(
+                self.name, "Memory", "Nothing matches that.",
+                f"No profile fact or episode matches {text!r} — "
+                "nothing was deleted.")
+        self._pending_forget = text
+        lines = [f"- profile: {f['key']} = {f['value']}"
+                 for f in preview["profile"]]
+        lines += [f"- episode [{e['date']}]: {e['summary']}"
+                  for e in preview["episodes"]]
+        return render_response_with_detail(
+            self.name, "Memory", "Delete these memories?",
+            "This matches:\n" + "\n".join(lines)
+            + "\n\nType 'forget confirm' to delete, or "
+              "'forget cancel' to keep them.")
+
     def _ask_pipeline(self, question: str) -> tuple[str, bool]:
         """Shared ask path for `ask ...` and bare questions."""
         self.last_topic = question
@@ -237,7 +345,7 @@ class Agent:
                 question, history=self.conversation.history(),
                 urlopen=self._urlopen)
         if result["found"] and result["answer"]:
-            self.conversation.record(question, result["answer"])
+            self._record_exchange(question, result["answer"])
             detail = _bibliography_detail(result)
             return render_response_with_detail(
                 self.name, "Ask", result["answer"], detail,
@@ -279,7 +387,7 @@ class Agent:
         result = ask_question(topic, provider=wiki_provider,
                               history=self.conversation.history())
         if result["found"] and result["answer"]:
-            self.conversation.record(f"formula for {topic}", result["answer"])
+            self._record_exchange(f"formula for {topic}", result["answer"])
             return {"found": True, "kind": "formula",
                     "hud": result["answer"],
                     "detail": _bibliography_detail(result),
@@ -597,6 +705,24 @@ class Agent:
                     "hud": "Here's what I remember about you.",
                     "detail": self.memory.summary(), "source_url": ""}
 
+        def _recall_memory(args: dict) -> dict:
+            found = self.memory.recall(args.get("query", ""))
+            if not found["results"]:
+                return {"found": False, "kind": "memory",
+                        "hud": "I don't remember that.",
+                        "detail": "No episode in my memory matches "
+                                  "that. Say you do not remember "
+                                  "it — do not invent a past.",
+                        "source_url": ""}
+            lines = [f"- [{r['date']}] {r['summary']}"
+                     for r in found["results"]]
+            return {"found": True, "kind": "memory",
+                    "hud": found["results"][0]["summary"],
+                    "detail": (f"Recalled by {found['method']} "
+                               "search of past episodes:\n"
+                               + "\n".join(lines)),
+                    "source_url": ""}
+
         def _save_memory(args: dict) -> dict:
             stored = self.memory.remember(args.get("fact", ""))
             return {"found": True, "kind": "memory",
@@ -613,6 +739,7 @@ class Agent:
                       "translate": _translate,
                       "get_capabilities": _capabilities,
                       "get_memory": _get_memory,
+                      "recall_memory": _recall_memory,
                       "save_memory": _save_memory},
             language=lang,
             memory_save_authorized=_explicit_memory_request(plain))
@@ -635,11 +762,15 @@ class Agent:
         result = self.brain.reason(
             plain, history=self.conversation.history(),
             tools=self._brain_executor(plain),
-            memory_facts=self.memory.summary(),
+            # Phase 9: profile + episodes recalled for THIS
+            # question. Brain enforces where it may go:
+            # personal/daily only, never hard/Nemotron, and
+            # stripped for current/knowledge composition.
+            memory_facts=self.memory.context_for(plain),
             memory_save_authorized=_explicit_memory_request(plain))
         if not result.get("found"):
             return None
-        self.conversation.record(plain, result["detail"])
+        self._record_exchange(plain, result["detail"])
         if result["provider"] == "deterministic":
             label = "deterministic routing — no model decided this"
         else:
@@ -736,7 +867,38 @@ class Agent:
                 return self._date_time_pipeline(plain)
 
         if name == "exit" or name == "quit":
+            # Phase 9: the session becomes an episode before
+            # goodbye — automatic, visible, deletable.
+            episode = self.save_today_episode()
+            if episode is not None:
+                return render_response_with_detail(
+                    self.name, "Goodbye", "Glasses off. See you.",
+                    f"Saved today's episode [{episode['date']}]: "
+                    f"{episode['summary']}\n"
+                    "See it with 'memory', delete it with "
+                    "'forget <text>'."), True
             return render_response(self.name, "Goodbye", "Glasses off. See you."), True
+
+        if name == "memory":
+            return render_response_with_detail(
+                self.name, "Memory",
+                "Here's what I remember.",
+                self.memory.describe()), False
+
+        if name == "save today":
+            episode = self.save_today_episode()
+            if episode is None:
+                return render_response_with_detail(
+                    self.name, "Memory",
+                    "Nothing to save yet.",
+                    "No exchanges this session — talk to me "
+                    "first, then 'save today'."), False
+            return render_response_with_detail(
+                self.name, "Memory", "Saved today's episode.",
+                f"[{episode['date']}] {episode['summary']}"), False
+
+        if name == "forget":
+            return self._forget_command(args), False
 
         if name == "help":
             return render_card("Help", HELP_LINES, agent_name=self.name), False
@@ -1016,6 +1178,10 @@ def main() -> None:
             raw = input("\n> ")
         except (EOFError, KeyboardInterrupt):
             print()
+            episode = agent.save_today_episode()
+            if episode is not None:
+                print(f"Saved today's episode "
+                      f"[{episode['date']}]: {episode['summary']}")
             break
         hud_text, should_exit = agent.handle(raw)
         if hud_text == "__CLEAR__":

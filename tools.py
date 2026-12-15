@@ -353,6 +353,31 @@ TOOL_SCHEMAS: list[dict] = [
     {
         "type": "function",
         "function": {
+            "name": "recall_memory",
+            "description": (
+                "Search Salvino's episodic memory (the daily log "
+                "of past sessions) by meaning, falling back to "
+                "keyword search. Use it when the user asks about "
+                "the shared past: 'what did we decide about…', "
+                "'remember when…', '¿qué decidimos…?', 'te "
+                "acuerdas…'. Returns dated episode summaries; "
+                "answer from them and cite the date. If it finds "
+                "nothing, say you do not remember — never invent "
+                "a past conversation."),
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string", "minLength": 1,
+                        "description": "What to recall, e.g. 'web search provider decision'."},
+                },
+                "required": ["query"],
+            },
+        },
+    },
+    {
+        "type": "function",
+        "function": {
             "name": "save_memory",
             "description": (
                 "Remember a personal fact about the user. ONLY call "

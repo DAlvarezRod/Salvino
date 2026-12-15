@@ -56,6 +56,7 @@ _LLM_ENV_VARS = (
     "LLM_MODEL",
     "GEMINI_API_KEY",
     "GEMINI_MODEL",
+    "GEMINI_EMBED_MODEL",
     "NVIDIA_API_KEY",
     "NVIDIA_MODEL",
     "OPENAI_API_KEY",
@@ -84,6 +85,11 @@ _DATA_FILES = (
     "captures.json",
     "memory.json",
     "intents.json",
+    # Phase 9: the SQLite memory store. Snapshotted/restored
+    # like the JSON files and deleted before each test, so
+    # episodes/profile from one test never leak into another
+    # (and the developer's real salvino.db is never touched).
+    "salvino.db",
 )
 
 
@@ -135,6 +141,11 @@ def _hermetic_salvino(monkeypatch):
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(json.dumps(pristine, indent=2),
                             encoding="utf-8")
+        # Phase 9: no pre-existing episode store in tests.
+        try:
+            (data_dir / "salvino.db").unlink()
+        except OSError:
+            pass
     yield
     for path, content in snapshots.items():
         if content is None:

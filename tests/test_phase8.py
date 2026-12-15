@@ -16,14 +16,16 @@ from web_search import fetch_source, search_web
 
 # -- eval set shape -----------------------------------------------------------
 
-def test_eval_set_has_50_questions_with_category_counts():
+def test_eval_set_has_55_questions_with_category_counts():
+    # Phase 8 set (50) + Phase 9 memory questions (5).
     questions = load_questions()
-    assert len(questions) == 50
+    assert len(questions) == 55
     assert Counter(q["category"] for q in questions) == {
         "dates": 8, "current": 10, "knowledge": 10,
-        "personal": 6, "conversation": 8, "hard": 8}
+        "personal": 6, "conversation": 8, "hard": 8,
+        "memory": 5}
     ids = [q["id"] for q in questions]
-    assert len(set(ids)) == 50
+    assert len(set(ids)) == 55
 
 
 def test_eval_questions_well_formed_and_routes_match_router():

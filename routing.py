@@ -174,6 +174,29 @@ def is_personal_question(text: str) -> bool:
     return bool(_PERSONAL_RE.search(normalize_text(text)))
 
 
+# Phase 9: past-recall questions are personal by definition —
+# they ask Salvino to search its episodic memory, so they route
+# personal (Gemini/local only, recall injected) and must win
+# over current/knowledge patterns they may contain ("what did
+# we decide about the bitcoin price?" is a memory question,
+# not a price lookup).
+_RECALL_RE = re.compile(
+    r"\b(what did (we|you|i) (decide|say|talk|discuss|agree)|"
+    r"remember when|do you remember|did we (decide|talk|discuss)|"
+    r"what (happened|did we do) (yesterday|last|on)|"
+    r"when did (we|i|you)|"
+    r"que (decidimos|dijimos|hablamos|acordamos)|"
+    r"te acuerdas|recuerdas cuando|"
+    r"cuando (decidimos|hablamos|fue que)|"
+    r"que (paso|hicimos) (ayer|la semana|el otro))\b")
+
+
+def is_recall_question(text: str) -> bool:
+    """Asks about the shared past — episodic recall, personal
+    route, memory injected, never NVIDIA."""
+    return bool(_RECALL_RE.search(normalize_text(text)))
+
+
 # -- hard-question heuristic (escalation) --------------------------------------
 
 _HARD_RE = re.compile(
@@ -292,6 +315,10 @@ def route_question(text: str) -> dict:
     date = parse_date_route(text)
     if date is not None:
         return {"route": "date", **date}
+    if is_recall_question(text):
+        # Phase 9: memory of the shared past beats live-data
+        # words the question may contain.
+        return {"route": "personal", "recall": True}
     if is_current_facts_question(text):
         return {"route": "current"}
     if is_personal_question(text):

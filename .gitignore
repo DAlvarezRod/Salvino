@@ -4,4 +4,5 @@ __pycache__/
 data/conversation.json
 data/captures.json
 data/missed.json
+data/salvino.db
 *.pyc

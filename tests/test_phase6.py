@@ -318,7 +318,7 @@ def test_web_search_empty_query_is_honest():
 
 def test_web_search_tool_is_registered_and_validated():
     assert "web_search" in AUTHORIZED_TOOLS
-    assert len(TOOL_SCHEMAS) == len(AUTHORIZED_TOOLS) == 10
+    assert len(TOOL_SCHEMAS) == len(AUTHORIZED_TOOLS) == 11  # + recall_memory (Phase 9)
     assert validate_arguments("web_search", {})[0] is False
     assert validate_arguments("web_search", {"query": ""})[0] is False
     assert validate_arguments(

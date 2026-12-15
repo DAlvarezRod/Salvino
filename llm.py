@@ -807,6 +807,70 @@ class GeminiProvider(EnvLLMProvider):
                 "x-goog-api-key": self.api_key}
 
 
+class GeminiEmbedder:
+    """Gemini text embeddings for semantic memory recall — Phase 9.
+
+    Native ``embedContent`` endpoint (the OpenAI-compatible
+    layer is chat-only for Salvino's purposes), same key and
+    same both-headers pattern as ``GeminiProvider``: new AQ.
+    authorization keys need ``x-goog-api-key`` plus Bearer
+    together (live-verified Dec 15, 2026).
+
+    Env vars (never hardcode these):
+      GEMINI_API_KEY — same AI Studio key as the daily tier.
+      GEMINI_EMBED_MODEL — default ``text-embedding-004``.
+
+    Privacy: episode summaries and recall queries go to Google,
+    exactly like personal-route turns already do. They NEVER go
+    to NVIDIA. With no key, ``available()`` is False and memory
+    recall falls back to keyword/TF-IDF, saying so.
+    """
+
+    name = "gemini-embed"
+
+    def __init__(self, urlopen=None) -> None:
+        self._urlopen = urlopen
+        self.api_key = os.environ.get("GEMINI_API_KEY") or ""
+        self.model = (os.environ.get("GEMINI_EMBED_MODEL")
+                      or "text-embedding-004").removeprefix("models/")
+        self.base_url = ("https://generativelanguage.googleapis.com"
+                         "/v1beta")
+
+    def available(self) -> bool:
+        return bool(self.api_key)
+
+    def _headers(self) -> dict:
+        return {"Content-Type": "application/json",
+                "Authorization": f"Bearer {self.api_key}",
+                "x-goog-api-key": self.api_key}
+
+    def embed(self, text: str) -> list[float] | None:
+        """Embedding vector for *text*, or None on any failure.
+
+        None is honest, not an error to hide: memory.recall
+        falls back to keyword search and names the method.
+        """
+        if not self.available() or not (text or "").strip():
+            return None
+        body = json.dumps({
+            "model": f"models/{self.model}",
+            "content": {"parts": [{"text": text[:8000]}]},
+        }).encode("utf-8")
+        req = urllib.request.Request(
+            f"{self.base_url}/models/{self.model}:embedContent",
+            data=body, headers=self._headers(), method="POST")
+        try:
+            opener = self._urlopen or urllib.request.urlopen
+            with opener(req, timeout=llm_timeout()) as resp:
+                data = json.loads(resp.read().decode("utf-8"))
+            values = data["embedding"]["values"]
+            if not values:
+                return None
+            return [float(v) for v in values]
+        except Exception:
+            return None
+
+
 class NvidiaProvider(EnvLLMProvider):
     """Nemotron 3 Ultra via NVIDIA NIM — Phase 7 hard tier.
 
