@@ -241,3 +241,11 @@ def test_tier_providers_only_configured(monkeypatch):
     tiers = tier_providers()
     assert set(tiers) == {"gemini", "nemotron"}
     assert tiers["gemini"].model == "gemini-3.5-flash-lite"
+
+
+def test_gemini_sends_x_goog_api_key_header(monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "AQ.test-key")
+    from llm import GeminiProvider
+    h = GeminiProvider()._headers()
+    assert h["x-goog-api-key"] == "AQ.test-key"
+    assert "Authorization" not in h

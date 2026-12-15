@@ -438,6 +438,10 @@ class EnvLLMProvider:
     def available(self) -> bool:
         return bool(self.api_key)
 
+    def _headers(self) -> dict:
+        return {"Content-Type": "application/json",
+                "Authorization": f"Bearer {self.api_key}"}
+
     def chat(self, messages: list[dict]) -> dict:
         """Send *messages* to the configured chat endpoint.
 
@@ -460,8 +464,7 @@ class EnvLLMProvider:
         req = urllib.request.Request(
             f"{self.base_url}/chat/completions",
             data=body,
-            headers={"Content-Type": "application/json",
-                     "Authorization": f"Bearer {self.api_key}"},
+            headers=self._headers(),
             method="POST",
         )
         try:
@@ -515,8 +518,7 @@ class EnvLLMProvider:
         req = urllib.request.Request(
             f"{self.base_url}/chat/completions",
             data=body,
-            headers={"Content-Type": "application/json",
-                     "Authorization": f"Bearer {self.api_key}"},
+            headers=self._headers(),
             method="POST",
         )
         try:
@@ -779,6 +781,13 @@ class GeminiProvider(EnvLLMProvider):
 
     def available(self) -> bool:
         return bool(self.api_key)
+
+    def _headers(self) -> dict:
+        # New AQ. authorization keys (2026) fail as Bearer on the
+        # OpenAI-compatible endpoint (HTTP 400 Invalid Auth key);
+        # x-goog-api-key is the documented header for them.
+        return {"Content-Type": "application/json",
+                "x-goog-api-key": self.api_key}
 
 
 class NvidiaProvider(EnvLLMProvider):
