@@ -29,6 +29,15 @@ results are *text* the model composes an answer from; nothing
 here executes anything, and a search result can never become a
 tool call.
 
+Phase 8 research loop: after searching, the top 2 result pages
+are opened and read (stdlib urllib, timeout, HTML stripped,
+excerpt capped). Each source reports honestly — read with an
+excerpt and date when found, or blocked/timed out with the
+snippet as fallback. If the two sources disagree on a prominent
+money figure, the detail says so with both values instead of
+picking one silently. Page text is data for composition, never
+instructions and never executed.
+
 ``urlopen`` is injectable (tests pass a fake; the hermetic
 conftest stubs the real ``urllib.request.urlopen`` to raise, so
 a test that forgets its fake fails loudly instead of searching
@@ -38,6 +47,7 @@ the real web).
 from __future__ import annotations
 
 import html as _html
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -165,8 +175,149 @@ def _fetch(url: str, urlopen=None) -> str:
         return resp.read().decode("utf-8", errors="replace")
 
 
+# -- Phase 8: read the sources, not just snippets -----------------------------
+
+_READ_TIMEOUT = 8
+_MAX_PAGE_BYTES = 300_000
+_EXCERPT_CHARS = 1200
+_SKIP_TAGS = {"script", "style", "noscript", "svg", "nav",
+              "footer", "header", "form", "button"}
+_DATE_RES = (
+    re.compile(r"\b(20\d\d-\d{2}-\d{2})\b"),
+    re.compile(r"\b((?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|"
+               r"Nov|Dec)[a-z]* \d{1,2},? 20\d\d)\b"),
+    re.compile(r"\b(\d{1,2} de (?:enero|febrero|marzo|abril|"
+               r"mayo|junio|julio|agosto|septiembre|octubre|"
+               r"noviembre|diciembre) de 20\d\d)\b", re.I),
+    re.compile(r"\b(\d{1,2}/\d{1,2}/20\d\d)\b"),
+)
+_MONEY_RE = re.compile(
+    r"\$\s?([0-9]{1,3}(?:,[0-9]{3})+(?:\.[0-9]+)?"
+    r"|[0-9]+(?:\.[0-9]+)?)")
+
+
+class _TextExtractor(HTMLParser):
+    """Visible text of a page, minus scripts/styles/chrome."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.parts: list[str] = []
+        self._skip = 0
+
+    def handle_starttag(self, tag, attrs):
+        if tag in _SKIP_TAGS:
+            self._skip += 1
+
+    def handle_endtag(self, tag):
+        if tag in _SKIP_TAGS and self._skip:
+            self._skip -= 1
+
+    def handle_data(self, data):
+        if not self._skip and data.strip():
+            self.parts.append(data.strip())
+
+
+def _extract_date(text: str) -> str:
+    for rx in _DATE_RES:
+        m = rx.search(text)
+        if m:
+            return m.group(1)
+    return ""
+
+
+def fetch_source(url: str, urlopen=None) -> dict:
+    """Open one result page and read it — honestly.
+
+    Returns {"url", "excerpt", "date", "error"}. On any failure
+    (blocked, timeout, unreadable) excerpt is empty and error
+    says why; the caller keeps the search snippet as fallback.
+    """
+    opener = urlopen or urllib.request.urlopen
+    req = urllib.request.Request(url, headers={"User-Agent": _USER_AGENT})
+    try:
+        with opener(req, timeout=_READ_TIMEOUT) as resp:
+            raw = resp.read(_MAX_PAGE_BYTES)
+    except urllib.error.HTTPError as exc:
+        return {"url": url, "excerpt": "", "date": "",
+                "error": f"HTTP {exc.code}"}
+    except (urllib.error.URLError, TimeoutError, OSError) as exc:
+        return {"url": url, "excerpt": "", "date": "",
+                "error": str(exc)}
+    page = raw.decode("utf-8", errors="replace") \
+        if isinstance(raw, bytes) else str(raw)
+    parser = _TextExtractor()
+    try:
+        parser.feed(page)
+    except Exception:
+        return {"url": url, "excerpt": "", "date": "",
+                "error": "page could not be read"}
+    text = " ".join(" ".join(parser.parts).split())
+    if not text:
+        return {"url": url, "excerpt": "", "date": "",
+                "error": "no readable text on page"}
+    return {"url": url, "excerpt": text[:_EXCERPT_CHARS],
+            "date": _extract_date(page) or _extract_date(text),
+            "error": ""}
+
+
+def _first_money(text: str) -> float | None:
+    m = _MONEY_RE.search(text or "")
+    if not m:
+        return None
+    try:
+        return float(m.group(1).replace(",", ""))
+    except ValueError:
+        return None
+
+
+def _disagreement_note(sources: list[dict]) -> str:
+    """Note when two read sources disagree on a money figure."""
+    figures = []
+    for src in sources:
+        value = _first_money(src.get("excerpt") or src.get("snippet", ""))
+        if value is not None:
+            figures.append((value, src))
+    if len(figures) < 2:
+        return ""
+    (v1, s1), (v2, s2) = figures[0], figures[1]
+    if v1 == v2 or max(v1, v2) == 0:
+        return ""
+    if abs(v1 - v2) / max(v1, v2) < 0.005:
+        return ""
+    return (f"Sources disagree on the figure: {s1['title']} says "
+            f"${v1:,.2f}, {s2['title']} says ${v2:,.2f} — "
+            f"both are shown; check the dates before trusting "
+            f"either.")
+
+
+def _read_top_sources(results: list[dict], urlopen=None) -> str:
+    """Phase 8: open the top 2 pages, annotate results in place,
+    return the detail section describing what was read."""
+    read = []
+    lines = ["", "Sources read:"]
+    for r in results[:2]:
+        src = fetch_source(r["url"], urlopen=urlopen)
+        r["excerpt"] = src["excerpt"]
+        r["date"] = src["date"]
+        r["read_error"] = src["error"]
+        read.append(r)
+        if src["excerpt"]:
+            when = f" ({src['date']})" if src["date"] else ""
+            lines.append(f"- {r['title']}{when} — {r['url']}\n"
+                         f"  {src['excerpt']}")
+        else:
+            lines.append(f"- {r['title']} — {r['url']}\n"
+                         f"  (could not read this source: "
+                         f"{src['error']}; snippet above is the "
+                         f"fallback)")
+    note = _disagreement_note(read)
+    if note:
+        lines.append(note)
+    return "\n" + "\n".join(lines)
+
+
 def search_web(query: str, max_results: int = 5,
-               urlopen=None) -> dict:
+               urlopen=None, read_sources: bool = True) -> dict:
     """Search the web for *query* — free, keyless, honest.
 
     Returns ``{"found", "kind", "hud", "detail", "source_url",
@@ -221,10 +372,13 @@ def search_web(query: str, max_results: int = 5,
         for i, r in enumerate(results, 1):
             snippet = f" — {r['snippet']}" if r["snippet"] else ""
             lines.append(f"{i}. {r['title']}{snippet}\n   {r['url']}")
+        detail = ("Web results for "
+                  f"'{query}':\n" + "\n".join(lines))
+        if read_sources:
+            detail += _read_top_sources(results, urlopen)
         return {"found": True, "kind": "web_search",
                 "hud": results[0]["title"],
-                "detail": ("Web results for "
-                           f"'{query}':\n" + "\n".join(lines)),
+                "detail": detail,
                 "source_url": results[0]["url"],
                 "results": results}
     return {"found": False, "kind": "web_search",
