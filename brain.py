@@ -549,34 +549,34 @@ class ReasoningBrain:
         for tier_name, provider in tiers:
             self._active_provider = provider
             self.provider = provider
-            if hasattr(provider, "chat_with_tools"):
+            if hasattr(provider, "chat"):
+                # Plain chat composition: search results ride in a
+                # user message. A synthetic tool-role exchange is
+                # rejected by Gemini's OpenAI-compatible endpoint
+                # (HTTP 400, live-verified Dec 15) because it lacks
+                # tool_call ids the endpoint requires.
                 messages = [
                     {"role": "system",
                      "content": build_system_prompt(
                          memory_facts=memory_facts)},
-                    {"role": "user", "content": text},
-                    {"role": "assistant", "content": "",
-                     "tool_calls": [{"function": {
-                         "name": "web_search",
-                         "arguments": {"query": text}}}]},
-                    {"role": "tool",
-                     "content": tool_result_to_text(search)},
                     {"role": "user",
-                     "content": "Answer the original question "
-                                "using ONLY the search results "
-                                "above. Cite the source title and "
-                                "URL. If the results do not "
-                                "contain the answer, say so "
-                                "honestly instead of guessing."},
+                     "content": "Question: " + text +
+                                "\n\nSearch results:\n" +
+                                tool_result_to_text(search) +
+                                "\n\nAnswer the question using "
+                                "ONLY the search results above. "
+                                "Cite the source title and URL. "
+                                "If the results do not contain "
+                                "the answer, say so honestly "
+                                "instead of guessing."},
                 ]
                 try:
-                    reply = provider.chat_with_tools(
-                        messages, TOOL_SCHEMAS)
+                    reply = provider.chat(messages)
                 except Exception as exc:
                     reply = {"found": False, "error": str(exc)}
-                if reply.get("found") and \
-                        (reply.get("content") or "").strip():
-                    content = reply["content"].strip()
+                content = (reply.get("detail")
+                           or reply.get("content") or "").strip()
+                if reply.get("found") and content:
                     return {"found": True, "kind": "search",
                             "hud": _first_sentence(content),
                             "detail": content,

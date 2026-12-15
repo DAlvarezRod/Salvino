@@ -33,6 +33,15 @@ class FakeTier:
     def available(self):
         return True
 
+    def chat(self, messages):
+        self.calls.append(messages)
+        if self.error:
+            return {"found": False, "answer": None, "detail": "",
+                    "provider": self.name, "error": self.error}
+        return {"found": True, "answer": self.reply,
+                "detail": self.reply, "provider": self.name,
+                "error": ""}
+
     def chat_with_tools(self, messages, tools):
         self.calls.append(messages)
         if self.error:
@@ -112,9 +121,11 @@ def test_bitcoin_searches_then_composes_with_source():
     assert result["tool"] == "web_search"
     assert "97,000" in result["detail"]
     assert result["source_url"] == "https://example.com/btc"
-    # The model saw the search results as a tool message.
+    # Search results ride in a user message (a synthetic tool
+    # exchange is rejected by Gemini's endpoint, Dec 15 live).
     roles = [m["role"] for m in gemini.calls[0]]
-    assert "tool" in roles
+    assert "tool" not in roles
+    assert "97,000" in gemini.calls[0][-1]["content"]
 
 
 def test_current_search_failure_is_honest_never_memory():
