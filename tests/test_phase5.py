@@ -349,7 +349,7 @@ def test_gemini_provider_mocked_chat(monkeypatch):
     def fake(req, timeout=30):
         assert req.full_url == ("https://generativelanguage.googleapis.com"
                                 "/v1beta/openai/chat/completions")
-        assert req.headers["Authorization"] == "Bearer gemini-test-key"
+        assert req.headers["X-goog-api-key"] == "gemini-test-key"
         body = json.loads(req.data.decode("utf-8"))
         assert body["model"] == "gemini-3.5-flash-lite"  # Phase 7 daily tier
         return FakeResponse({"choices": [{"message": {
