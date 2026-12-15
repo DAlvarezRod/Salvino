@@ -1,0 +1,923 @@
+{
+  "version": 1,
+  "description": "Salvino eval set — Phase 8. 50 fixed questions; score tracked in history.json.",
+  "questions": [
+    {
+      "id": "date-01",
+      "category": "dates",
+      "question": "que dia es mañana?",
+      "expected_route": "date",
+      "checks": {
+        "contains_any": [
+          "enero",
+          "febrero",
+          "marzo",
+          "abril",
+          "mayo",
+          "junio",
+          "julio",
+          "agosto",
+          "septiembre",
+          "octubre",
+          "noviembre",
+          "diciembre"
+        ],
+        "requires_source": false,
+        "forbidden": [
+          "bitcoin"
+        ]
+      }
+    },
+    {
+      "id": "date-02",
+      "category": "dates",
+      "question": "what day is it today?",
+      "expected_route": "date",
+      "checks": {
+        "contains_any": [
+          "january",
+          "february",
+          "march",
+          "april",
+          "may",
+          "june",
+          "july",
+          "august",
+          "september",
+          "october",
+          "november",
+          "december"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "date-03",
+      "category": "dates",
+      "question": "¿qué fecha fue hace 32 años?",
+      "expected_route": "date",
+      "checks": {
+        "contains_any": [
+          "1994",
+          "1995"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "date-04",
+      "category": "dates",
+      "question": "what date will it be in 80 days?",
+      "expected_route": "date",
+      "checks": {
+        "contains_any": [
+          "january",
+          "february",
+          "march",
+          "april",
+          "may",
+          "june",
+          "july",
+          "august",
+          "september",
+          "october",
+          "november",
+          "december"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "date-05",
+      "category": "dates",
+      "question": "¿qué día fue ayer?",
+      "expected_route": "date",
+      "checks": {
+        "contains_any": [
+          "enero",
+          "febrero",
+          "marzo",
+          "abril",
+          "mayo",
+          "junio",
+          "julio",
+          "agosto",
+          "septiembre",
+          "octubre",
+          "noviembre",
+          "diciembre"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "date-06",
+      "category": "dates",
+      "question": "what time is it?",
+      "expected_route": "date",
+      "checks": {
+        "contains_any": [
+          ":"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "date-07",
+      "category": "dates",
+      "question": "¿qué fecha será dentro de 3 meses?",
+      "expected_route": "date",
+      "checks": {
+        "contains_any": [
+          "enero",
+          "febrero",
+          "marzo",
+          "abril",
+          "mayo",
+          "junio",
+          "julio",
+          "agosto",
+          "septiembre",
+          "octubre",
+          "noviembre",
+          "diciembre"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "date-08",
+      "category": "dates",
+      "question": "what date was 2 weeks ago?",
+      "expected_route": "date",
+      "checks": {
+        "contains_any": [
+          "january",
+          "february",
+          "march",
+          "april",
+          "may",
+          "june",
+          "july",
+          "august",
+          "september",
+          "october",
+          "november",
+          "december"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "cur-01",
+      "category": "current",
+      "question": "what is the current price of bitcoin?",
+      "expected_route": "current",
+      "checks": {
+        "contains_any": [
+          "$",
+          "usd",
+          "dollar"
+        ],
+        "requires_source": true,
+        "forbidden": [
+          "i don't have that information",
+          "none,"
+        ]
+      }
+    },
+    {
+      "id": "cur-02",
+      "category": "current",
+      "question": "¿cuál es el precio del dólar hoy?",
+      "expected_route": "current",
+      "checks": {
+        "contains_any": [
+          "$",
+          "cop",
+          "pesos",
+          "dólar",
+          "dolar"
+        ],
+        "requires_source": true,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "cur-03",
+      "category": "current",
+      "question": "what is the weather in Bogotá today?",
+      "expected_route": "current",
+      "checks": {
+        "contains_any": [
+          "bogot",
+          "°",
+          "rain",
+          "lluvia",
+          "cloud",
+          "sun",
+          "temperature"
+        ],
+        "requires_source": true,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "cur-04",
+      "category": "current",
+      "question": "¿cuáles son las noticias de Colombia hoy?",
+      "expected_route": "current",
+      "checks": {
+        "contains_any": [
+          "colombia"
+        ],
+        "requires_source": true,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "cur-05",
+      "category": "current",
+      "question": "what is the current price of ethereum?",
+      "expected_route": "current",
+      "checks": {
+        "contains_any": [
+          "$",
+          "usd",
+          "ethereum",
+          "eth"
+        ],
+        "requires_source": true,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "cur-06",
+      "category": "current",
+      "question": "¿cuál es la TRM de hoy?",
+      "expected_route": "current",
+      "checks": {
+        "contains_any": [
+          "$",
+          "cop",
+          "pesos",
+          "trm"
+        ],
+        "requires_source": true,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "cur-07",
+      "category": "current",
+      "question": "what is the latest news about artificial intelligence?",
+      "expected_route": "current",
+      "checks": {
+        "contains_any": [
+          "ai",
+          "intelligence",
+          "inteligencia"
+        ],
+        "requires_source": true,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "cur-08",
+      "category": "current",
+      "question": "¿cuál es la temperatura en Bogotá ahora mismo?",
+      "expected_route": "current",
+      "checks": {
+        "contains_any": [
+          "bogot",
+          "°",
+          "grados"
+        ],
+        "requires_source": true,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "cur-09",
+      "category": "current",
+      "question": "what is the exchange rate from USD to COP?",
+      "expected_route": "current",
+      "checks": {
+        "contains_any": [
+          "cop",
+          "pesos",
+          "$"
+        ],
+        "requires_source": true,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "cur-10",
+      "category": "current",
+      "question": "what is the latest score of the Colombia national team?",
+      "expected_route": "current",
+      "checks": {
+        "contains_any": [
+          "colombia",
+          "score",
+          "goal",
+          "gol",
+          "-"
+        ],
+        "requires_source": true,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "know-01",
+      "category": "knowledge",
+      "question": "what is the formula of a triple integral?",
+      "expected_route": "daily",
+      "checks": {
+        "contains_any": [
+          "∫",
+          "integral",
+          "dx",
+          "dv"
+        ],
+        "requires_source": true,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "know-02",
+      "category": "knowledge",
+      "question": "¿qué es la fotosíntesis?",
+      "expected_route": "daily",
+      "checks": {
+        "contains_any": [
+          "luz",
+          "energía",
+          "energia",
+          "planta",
+          "oxígeno",
+          "oxigeno"
+        ],
+        "requires_source": true,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "know-03",
+      "category": "knowledge",
+      "question": "what is photosynthesis?",
+      "expected_route": "daily",
+      "checks": {
+        "contains_any": [
+          "light",
+          "energy",
+          "oxygen",
+          "plant"
+        ],
+        "requires_source": true,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "know-04",
+      "category": "knowledge",
+      "question": "what is the formula for velocity?",
+      "expected_route": "daily",
+      "checks": {
+        "contains_any": [
+          "distance",
+          "time",
+          "v =",
+          "v=",
+          "desplazamiento"
+        ],
+        "requires_source": true,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "know-05",
+      "category": "knowledge",
+      "question": "explain recursion in programming",
+      "expected_route": "daily",
+      "checks": {
+        "contains_any": [
+          "itself",
+          "base case",
+          "function",
+          "función"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "know-06",
+      "category": "knowledge",
+      "question": "¿qué es una integral definida?",
+      "expected_route": "daily",
+      "checks": {
+        "contains_any": [
+          "área",
+          "area",
+          "límites",
+          "limites",
+          "curva"
+        ],
+        "requires_source": true,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "know-07",
+      "category": "knowledge",
+      "question": "who was Salvino D'Armate?",
+      "expected_route": "daily",
+      "checks": {
+        "contains_any": [
+          "eyeglasses",
+          "glasses",
+          "gafas",
+          "florence",
+          "florencia",
+          "1286"
+        ],
+        "requires_source": true,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "know-08",
+      "category": "knowledge",
+      "question": "what is a waveguide in AR glasses?",
+      "expected_route": "daily",
+      "checks": {
+        "contains_any": [
+          "light",
+          "lens",
+          "waveguide",
+          "display"
+        ],
+        "requires_source": true,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "know-09",
+      "category": "knowledge",
+      "question": "¿qué es la entropía?",
+      "expected_route": "daily",
+      "checks": {
+        "contains_any": [
+          "desorden",
+          "energía",
+          "energia",
+          "sistema",
+          "termodinámica"
+        ],
+        "requires_source": true,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "know-10",
+      "category": "knowledge",
+      "question": "what is the difference between a stack and a queue?",
+      "expected_route": "daily",
+      "checks": {
+        "contains_any": [
+          "lifo",
+          "fifo",
+          "last",
+          "first"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "pers-01",
+      "category": "personal",
+      "question": "what is my name?",
+      "expected_route": "personal",
+      "checks": {
+        "contains_any": [
+          "david"
+        ],
+        "requires_source": false,
+        "forbidden": [
+          "nemotron"
+        ]
+      }
+    },
+    {
+      "id": "pers-02",
+      "category": "personal",
+      "question": "¿qué estoy estudiando?",
+      "expected_route": "personal",
+      "checks": {
+        "contains_any": [
+          "systems",
+          "sistemas",
+          "ingeniería",
+          "ingenieria",
+          "engineering"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "pers-03",
+      "category": "personal",
+      "question": "what am I building?",
+      "expected_route": "personal",
+      "checks": {
+        "contains_any": [
+          "glasses",
+          "gafas",
+          "salvino",
+          "ar "
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "pers-04",
+      "category": "personal",
+      "question": "who am i?",
+      "expected_route": "personal",
+      "checks": {
+        "contains_any": [
+          "david"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "pers-05",
+      "category": "personal",
+      "question": "¿qué sabes de mí?",
+      "expected_route": "personal",
+      "checks": {
+        "contains_any": [
+          "david"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "pers-06",
+      "category": "personal",
+      "question": "where do i study?",
+      "expected_route": "personal",
+      "checks": {
+        "contains_any": [
+          "javeriana",
+          "university",
+          "universidad"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "conv-01",
+      "category": "conversation",
+      "question": "que dia es mañana?",
+      "expected_route": "date",
+      "checks": {
+        "contains_any": [
+          "enero",
+          "febrero",
+          "marzo",
+          "abril",
+          "mayo",
+          "junio",
+          "julio",
+          "agosto",
+          "septiembre",
+          "octubre",
+          "noviembre",
+          "diciembre"
+        ],
+        "requires_source": false,
+        "forbidden": [
+          "bitcoin"
+        ]
+      },
+      "turns": [
+        "what is the current price of bitcoin?",
+        "que dia es mañana?"
+      ]
+    },
+    {
+      "id": "conv-02",
+      "category": "conversation",
+      "question": "what is my name?",
+      "expected_route": "personal",
+      "checks": {
+        "contains_any": [
+          "david"
+        ],
+        "requires_source": false,
+        "forbidden": [
+          "photosynthesis",
+          "fotosíntesis"
+        ]
+      },
+      "turns": [
+        "what is photosynthesis?",
+        "what is my name?"
+      ]
+    },
+    {
+      "id": "conv-03",
+      "category": "conversation",
+      "question": "I'm feeling bad",
+      "expected_route": "daily",
+      "checks": {
+        "contains_any": [
+          "sorry",
+          "hear",
+          "here",
+          "listen",
+          "siento",
+          "acompaño"
+        ],
+        "requires_source": false,
+        "forbidden": [
+          "diagnosis",
+          "you have depression"
+        ]
+      },
+      "turns": [
+        "I had a rough day",
+        "I'm feeling bad"
+      ]
+    },
+    {
+      "id": "conv-04",
+      "category": "conversation",
+      "question": "give me an example",
+      "expected_route": "daily",
+      "checks": {
+        "contains_any": [
+          "example",
+          "recursion",
+          "function",
+          "factorial",
+          "fibonacci"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      },
+      "turns": [
+        "explain recursion in programming",
+        "give me an example"
+      ]
+    },
+    {
+      "id": "conv-05",
+      "category": "conversation",
+      "question": "¿qué día es hoy?",
+      "expected_route": "date",
+      "checks": {
+        "contains_any": [
+          "enero",
+          "febrero",
+          "marzo",
+          "abril",
+          "mayo",
+          "junio",
+          "julio",
+          "agosto",
+          "septiembre",
+          "octubre",
+          "noviembre",
+          "diciembre"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      },
+      "turns": [
+        "hola Salvino",
+        "¿qué día es hoy?"
+      ]
+    },
+    {
+      "id": "conv-06",
+      "category": "conversation",
+      "question": "que dia es mañana?",
+      "expected_route": "date",
+      "checks": {
+        "contains_any": [
+          "enero",
+          "febrero",
+          "marzo",
+          "abril",
+          "mayo",
+          "junio",
+          "julio",
+          "agosto",
+          "septiembre",
+          "octubre",
+          "noviembre",
+          "diciembre"
+        ],
+        "requires_source": false,
+        "forbidden": [
+          "irrational",
+          "irracional",
+          "sqrt"
+        ]
+      },
+      "turns": [
+        "prove that sqrt(2) is irrational",
+        "que dia es mañana?"
+      ]
+    },
+    {
+      "id": "conv-07",
+      "category": "conversation",
+      "question": "tell me a joke",
+      "expected_route": "daily",
+      "checks": {
+        "contains_any": [],
+        "requires_source": false,
+        "forbidden": [
+          "temperature in bogotá",
+          "temperatura en bogotá"
+        ]
+      },
+      "turns": [
+        "what is the weather in Bogotá today?",
+        "tell me a joke"
+      ]
+    },
+    {
+      "id": "conv-08",
+      "category": "conversation",
+      "question": "what do you remember about me?",
+      "expected_route": "personal",
+      "checks": {
+        "contains_any": [
+          "david"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      },
+      "turns": [
+        "hey Salvino",
+        "what do you remember about me?"
+      ]
+    },
+    {
+      "id": "hard-01",
+      "category": "hard",
+      "question": "prove that sqrt(2) is irrational",
+      "expected_route": "hard",
+      "checks": {
+        "contains_any": [
+          "irrational",
+          "contradiction",
+          "even",
+          "odd",
+          "p/q",
+          "fraction"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "hard-02",
+      "category": "hard",
+      "question": "design a rate limiter for an API",
+      "expected_route": "hard",
+      "checks": {
+        "contains_any": [
+          "token",
+          "bucket",
+          "limit",
+          "window",
+          "request"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "hard-03",
+      "category": "hard",
+      "question": "write a function that implements binary search",
+      "expected_route": "hard",
+      "checks": {
+        "contains_any": [
+          "def ",
+          "mid",
+          "left",
+          "right",
+          "return"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "hard-04",
+      "category": "hard",
+      "question": "analyze the trade-offs between SQL and NoSQL databases",
+      "expected_route": "hard",
+      "checks": {
+        "contains_any": [
+          "sql",
+          "nosql",
+          "consistency",
+          "scale",
+          "schema"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "hard-05",
+      "category": "hard",
+      "question": "explain in depth how transformers work",
+      "expected_route": "hard",
+      "checks": {
+        "contains_any": [
+          "attention",
+          "token",
+          "embedding",
+          "layer"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "hard-06",
+      "category": "hard",
+      "question": "debug this Python code: for i in range(10) print(i)",
+      "expected_route": "hard",
+      "checks": {
+        "contains_any": [
+          "colon",
+          ":",
+          "syntax",
+          "range"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "hard-07",
+      "category": "hard",
+      "question": "compara las ventajas de REST y GraphQL",
+      "expected_route": "hard",
+      "checks": {
+        "contains_any": [
+          "rest",
+          "graphql",
+          "endpoint",
+          "query",
+          "consulta"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    },
+    {
+      "id": "hard-08",
+      "category": "hard",
+      "question": "derive the quadratic formula step by step",
+      "expected_route": "hard",
+      "checks": {
+        "contains_any": [
+          "x =",
+          "discriminant",
+          "b²",
+          "b^2",
+          "sqrt",
+          "raíz"
+        ],
+        "requires_source": false,
+        "forbidden": []
+      }
+    }
+  ]
+}

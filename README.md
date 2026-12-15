@@ -1,4 +1,4 @@
-# Salvino — AR smart glasses agent (software prototype, Phase 7)
+# Salvino — AR smart glasses agent (software prototype, Phase 8)
 
 Paladin-style AR smart glasses, like Paladin's EDITH glasses in
 Marvel *VisionQuest* + Ray-Ban Meta: normal-looking black
@@ -835,6 +835,31 @@ Bitcoin. Phase 7 moves known categories out of model discretion
 Fallback: connection failure / HTTP 429 quota → next tier, with a
 note in the answer. Invalid key (400/401/403) → stop with an
 honest error, never a silent downgrade. See `REPORT_PHASE7.md`.
+
+## Phase 8 — eval set + research loop
+
+"Smarter" is now a number. `evals/questions.json` holds 50 fixed
+questions (dates 8, current facts 10, knowledge 10, personal 6,
+conversation 8, hard 8; EN+ES, including the Bitcoin-then-date
+contamination sequence). `python -m evals.run_evals` runs them
+through the real brain pipeline and grades what a program can
+verify: route taken, source cited when required, expected terms
+present, no forbidden terms — plus latency per question. The
+score (X/50, by category) is appended dated to
+`evals/history.json`, so every future change is measured against
+the same exam. `--category dates` / `--limit N` run subsets;
+dates grade offline, other categories use the live tiers from
+the environment and fail honestly when none is configured.
+
+Research loop: `web_search` no longer stops at snippets. It opens
+the top 2 result pages, reads them (HTML stripped, excerpt
+capped), and reports each source with its date when found — or
+honestly as blocked/timed out with the snippet as fallback. If
+the two sources disagree on a money figure, both values are
+shown instead of one being picked silently. Page text is data
+for composition, never instructions, never executed. See
+`REPORT_PHASE8.md`.
+
 
 ## Phase 6 — done (Nov 28, 2026) — actually think: research, don't dead-end
 
