@@ -8,19 +8,24 @@ tool and composes an answer from real results, citing the source.
 
 How it works (no key, no account, no money):
 
-* Primary: DuckDuckGo's HTML endpoint,
-  ``https://html.duckduckgo.com/html/?q=<query>`` — a plain GET
-  with a browser User-Agent, parsed with stdlib ``html.parser``.
-  Results are ``<a class="result__a">`` (title + link) followed
-  by ``<a class="result__snippet">`` (snippet). The link is a
-  DuckDuckGo redirect (``//duckduckgo.com/l/?uddg=<url>``) —
-  the real URL is decoded out of the ``uddg`` parameter.
-* Fallback: DuckDuckGo Lite, ``https://lite.duckduckgo.com/lite/``,
-  same idea with different classes (``result-link`` /
-  ``result-snippet``). The lite endpoint is tried when the HTML
-  endpoint returns nothing — DuckDuckGo sometimes answers a
-  datacentre IP with a bot challenge instead of results, and the
-  two endpoints do not always block together.
+* Bing's HTML results page, ``https://www.bing.com/search?q=<query>``
+  — a plain GET with a browser User-Agent, parsed with stdlib
+  ``html.parser``. Results are ``<li class="b_algo">`` blocks:
+  an ``<h2><a>`` title link, then a ``b_caption`` paragraph as
+  the snippet. Title links are usually Bing redirects
+  (``bing.com/ck/a?...&u=a1<base64url>``) — the real URL is
+  decoded out of the ``u`` parameter so citations and the
+  research loop point at the source, not at Bing.
+* Providers live in ``SEARCH_PROVIDERS`` (name + URL builder +
+  parser), tried in order, so a future provider slots in
+  without touching the search logic. Bing is the only entry.
+
+Phase 8.3: this used to be DuckDuckGo (HTML + Lite endpoints).
+Its bot check flagged David's IP after back-to-back eval
+searches and current facts scored 0/10 — honestly failed, but
+useless. David's call: remove it entirely, replace with Bing
+HTML (verified reachable keyless; Brave answered 429 and
+Mojeek 403 from the same check, so they were not viable).
 
 Honest failure, always: a bot-challenge page, a timeout, a dead
 network, or a page with no results all return ``found: False``
@@ -43,16 +48,16 @@ conftest stubs the real ``urllib.request.urlopen`` to raise, so
 a test that forgets its fake fails loudly instead of searching
 the real web).
 
-Phase 8.2: DuckDuckGo rate-limits back-to-back searches with a
-bot check (the eval re-run dropped 45 -> 43/50 on exactly
-that). A blocked search now waits (``retry_delay``, default
-2s, ``sleep`` injectable for tests) and retries ONCE before
-failing honestly. Knowledge questions mostly avoid this path
-now — Wikipedia first — but current facts still search.
+Phase 8.2 (kept in 8.3): a blocked search waits
+(``retry_delay``, default 2s, ``sleep`` injectable for tests)
+and retries ONCE before failing honestly. Knowledge questions
+mostly avoid this path — Wikipedia first — but current facts
+still search.
 """
 
 from __future__ import annotations
 
+import base64
 import html as _html
 import re
 import time
@@ -61,7 +66,7 @@ import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
 
-# A plain browser User-Agent: DuckDuckGo's HTML endpoint serves
+# A plain browser User-Agent: Bing serves its HTML results to
 # browsers, and a bare urllib UA is more likely to be challenged.
 _USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -69,53 +74,57 @@ _USER_AGENT = (
     "Chrome/120.0.0.0 Safari/537.36"
 )
 
-_HTML_URL = "https://html.duckduckgo.com/html/"
-_LITE_URL = "https://lite.duckduckgo.com/lite/"
-_TIMEOUT = 10  # seconds per endpoint; two endpoints, worst ~20s
-
+_TIMEOUT = 10  # seconds per provider attempt
 _MAX_RESULTS = 10
 
 
-class _DDGParser(HTMLParser):
-    """Collect DuckDuckGo results from an HTML or Lite page.
+class _BingParser(HTMLParser):
+    """Collect Bing results from a search-results page.
 
-    Both endpoints list results as a title link followed by a
-    snippet element; only the class names differ. A title link
-    opens a pending result; the next snippet attaches to it.
+    Each organic result is an ``<li class="b_algo">`` holding an
+    ``<h2><a href=...>`` title link and a ``b_caption`` block
+    whose first ``<p>`` is the snippet. Everything outside a
+    ``b_algo`` block (ads, related searches, chrome) is ignored.
     """
-
-    # (title-link class, snippet class, snippet tag)
-    _VARIANTS = (
-        ("result__a", "result__snippet", "a"),
-        ("result-link", "result-snippet", "td"),
-    )
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
         self.results: list[dict] = []
+        self._algo_depth = 0      # >0 while inside li.b_algo
+        self._in_h2 = False
+        self._in_title = False
         self._title_href: str | None = None
         self._title_text: list[str] = []
-        self._snippet_text: list[str] = []
-        self._in_title = False
         self._in_snippet = False
+        self._snippet_text: list[str] = []
 
-    # -- parser events -------------------------------------------------
     def handle_starttag(self, tag, attrs):
         attrs_d = dict(attrs)
         classes = (attrs_d.get("class") or "").split()
-        for title_cls, snippet_cls, snippet_tag in self._VARIANTS:
-            if tag == "a" and title_cls in classes:
-                self._in_title = True
-                self._title_href = attrs_d.get("href", "")
-                self._title_text = []
-                return
-            if tag == snippet_tag and snippet_cls in classes:
-                self._in_snippet = True
-                self._snippet_text = []
-                return
+        if tag == "li" and "b_algo" in classes and not self._algo_depth:
+            self._algo_depth = 1
+            return
+        if not self._algo_depth:
+            return
+        if tag == "li":
+            self._algo_depth += 1
+        elif tag == "h2":
+            self._in_h2 = True
+        elif tag == "a" and self._in_h2 and not self._in_title:
+            self._in_title = True
+            self._title_href = attrs_d.get("href", "")
+            self._title_text = []
+        elif tag == "p" and self.results \
+                and not self.results[-1]["snippet"] \
+                and not self._in_snippet:
+            # First caption paragraph after the title = snippet.
+            self._in_snippet = True
+            self._snippet_text = []
 
     def handle_endtag(self, tag):
-        if self._in_title and tag == "a":
+        if not self._algo_depth:
+            return
+        if tag == "a" and self._in_title:
             self._in_title = False
             title = " ".join("".join(self._title_text).split())
             url = _clean_result_url(self._title_href or "")
@@ -124,12 +133,19 @@ class _DDGParser(HTMLParser):
                                      "snippet": ""})
             self._title_href = None
             self._title_text = []
-        if self._in_snippet and tag in ("a", "td"):
+        elif tag == "h2":
+            self._in_h2 = False
+        elif tag == "p" and self._in_snippet:
             self._in_snippet = False
             snippet = " ".join("".join(self._snippet_text).split())
-            if snippet and self.results and not self.results[-1]["snippet"]:
+            if snippet and self.results \
+                    and not self.results[-1]["snippet"]:
                 self.results[-1]["snippet"] = snippet
             self._snippet_text = []
+        elif tag == "li":
+            self._algo_depth -= 1
+            if not self._algo_depth:
+                self._in_h2 = self._in_title = self._in_snippet = False
 
     def handle_data(self, data):
         if self._in_title:
@@ -139,13 +155,15 @@ class _DDGParser(HTMLParser):
 
 
 def _clean_result_url(href: str) -> str:
-    """A DuckDuckGo redirect href -> the real destination URL.
+    """A Bing result href -> the real destination URL.
 
-    ``//duckduckgo.com/l/?uddg=<urlencoded>&rut=...`` decodes to
-    the target; a plain ``//example.com/path`` just needs a
-    scheme. DuckDuckGo-internal links are dropped (empty string).
+    ``https://www.bing.com/ck/a?!&&p=...&u=a1<base64url>&ntb=1``
+    decodes (strip the ``a1`` prefix, base64url-decode) to the
+    target; a plain external link passes through. Bing-internal
+    links and undecodable redirects are dropped (empty string)
+    — citing a redirect wrapper would be dishonest sourcing.
     """
-    href = (href or "").strip()
+    href = _html.unescape((href or "").strip())
     if not href:
         return ""
     if href.startswith("//"):
@@ -154,12 +172,24 @@ def _clean_result_url(href: str) -> str:
         parsed = urllib.parse.urlparse(href)
     except ValueError:
         return ""
-    if parsed.netloc.endswith("duckduckgo.com"):
-        qs = urllib.parse.parse_qs(parsed.query)
-        uddg = qs.get("uddg")
-        if uddg:
-            target = _html.unescape(uddg[0])
-            return target.strip()
+    host = (parsed.netloc or "").lower()
+    if host == "bing.com" or host.endswith(".bing.com"):
+        if not parsed.path.startswith("/ck/a"):
+            return ""
+        u = urllib.parse.parse_qs(parsed.query).get("u", [""])[0]
+        if not u.startswith("a1") or len(u) <= 2:
+            return ""
+        encoded = u[2:]
+        encoded += "=" * (-len(encoded) % 4)
+        try:
+            target = base64.urlsafe_b64decode(encoded).decode(
+                "utf-8", errors="strict").strip()
+        except (ValueError, UnicodeDecodeError):
+            return ""
+        target_parsed = urllib.parse.urlparse(target)
+        if target_parsed.scheme in ("http", "https") \
+                and target_parsed.netloc:
+            return target
         return ""
     if parsed.scheme in ("http", "https") and parsed.netloc:
         return href
@@ -167,12 +197,30 @@ def _clean_result_url(href: str) -> str:
 
 
 def _is_challenge_page(text: str) -> bool:
-    """True when DuckDuckGo answered with its bot challenge
-    instead of results ("Unfortunately, bots use DuckDuckGo
-    too... complete the following challenge")."""
+    """True when Bing answered with a bot challenge instead of
+    results ("One last step — please solve the challenge below
+    to continue", a captcha, an unusual-traffic notice)."""
     low = text.lower()
-    return ("complete the following challenge" in low
-            or "bots use duckduckgo" in low)
+    return ("solve the challenge" in low
+            or "verify you are human" in low
+            or "unusual traffic" in low
+            or ("captcha" in low and "b_algo" not in low))
+
+
+def _bing_search_url(query: str) -> str:
+    return ("https://www.bing.com/search?"
+            + urllib.parse.urlencode({"q": query}))
+
+
+# Search providers, tried in order. Minimal abstraction: a name
+# (for honest error messages), a query -> URL builder, and an
+# HTMLParser subclass exposing ``results`` as
+# [{"title", "url", "snippet"}]. Bing is the only entry today;
+# a second provider is one more dict here, nothing else changes.
+SEARCH_PROVIDERS = [
+    {"name": "Bing", "build_url": _bing_search_url,
+     "parser": _BingParser},
+]
 
 
 def _fetch(url: str, urlopen=None) -> str:
@@ -348,29 +396,26 @@ def search_web(query: str, max_results: int = 5,
         limit = 5
     limit = max(1, min(_MAX_RESULTS, limit))
 
-    endpoints = (
-        _HTML_URL + "?" + urllib.parse.urlencode({"q": query}),
-        _LITE_URL + "?" + urllib.parse.urlencode({"q": query}),
-    )
-
     def _attempt() -> tuple[dict | None, str, bool]:
-        """One pass over both endpoints.
+        """One pass over the providers in SEARCH_PROVIDERS.
 
         Returns (result, last_error, blocked): result is None on
-        failure; blocked is True when DuckDuckGo answered with a
+        failure; blocked is True when a provider answered with a
         bot check (challenge page, or HTTP 403/429) — the one
         failure worth a backed-off retry (Phase 8.2).
         """
         last_error = ""
         blocked = False
-        for url in endpoints:
+        for provider in SEARCH_PROVIDERS:
+            name = provider["name"]
+            url = provider["build_url"](query)
             try:
                 page = _fetch(url, urlopen)
             except urllib.error.HTTPError as exc:
                 if exc.code in (403, 429):
                     blocked = True
                     last_error = (
-                        "DuckDuckGo blocked the search with a bot "
+                        f"{name} blocked the search with a bot "
                         f"check (HTTP {exc.code}) — no results, "
                         "and I will not pretend otherwise.")
                 else:
@@ -382,11 +427,11 @@ def search_web(query: str, max_results: int = 5,
                 continue
             if _is_challenge_page(page):
                 blocked = True
-                last_error = ("DuckDuckGo blocked the search with a "
+                last_error = (f"{name} blocked the search with a "
                               "bot check — no results, and I will "
                               "not pretend otherwise.")
                 continue
-            parser = _DDGParser()
+            parser = provider["parser"]()
             try:
                 parser.feed(page)
             except Exception:

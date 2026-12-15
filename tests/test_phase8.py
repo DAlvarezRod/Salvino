@@ -175,12 +175,14 @@ def _fake_web(routes):
     return fake
 
 
-_DDG = """<html><body>
-<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fa.example%2Fbtc">Source A</a>
-<a class="result__snippet">Bitcoin near $44,700 today</a>
-<a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fb.example%2Fbtc">Source B</a>
-<a class="result__snippet">Bitcoin price page</a>
-</body></html>"""
+# Canned Bing results (Phase 8.3): ck/a redirects decode to
+# a.example / b.example, snippets from b_caption paragraphs.
+_BING = """<html><body><ol id="b_results">
+<li class="b_algo"><h2><a href="https://www.bing.com/ck/a?!&amp;&amp;p=x&amp;u=a1aHR0cHM6Ly9hLmV4YW1wbGUvYnRj&amp;ntb=1">Source A</a></h2>
+<div class="b_caption"><p>Bitcoin near $44,700 today</p></div></li>
+<li class="b_algo"><h2><a href="https://www.bing.com/ck/a?!&amp;&amp;p=y&amp;u=a1aHR0cHM6Ly9iLmV4YW1wbGUvYnRj&amp;ntb=1">Source B</a></h2>
+<div class="b_caption"><p>Bitcoin price page</p></div></li>
+</ol></body></html>"""
 
 _PAGE_A = """<html><head><title>A</title>
 <script>var secret = 1;</script></head><body>
@@ -194,7 +196,7 @@ Bitcoin is quoted at $51,200.00 on this venue.</p>
 
 
 def test_research_loop_reads_top_two_sources_with_dates():
-    fake = _fake_web([("duckduckgo.com", _DDG),
+    fake = _fake_web([("bing.com/search", _BING),
                       ("a.example", _PAGE_A),
                       ("b.example", _PAGE_B)])
     result = search_web("bitcoin price", urlopen=fake)
@@ -209,7 +211,7 @@ def test_research_loop_reads_top_two_sources_with_dates():
 
 
 def test_research_loop_notes_disagreement():
-    fake = _fake_web([("duckduckgo.com", _DDG),
+    fake = _fake_web([("bing.com/search", _BING),
                       ("a.example", _PAGE_A),
                       ("b.example", _PAGE_B)])
     result = search_web("bitcoin price", urlopen=fake)
@@ -220,7 +222,7 @@ def test_research_loop_notes_disagreement():
 
 def test_research_loop_agreeing_sources_no_note():
     page_b_agree = _PAGE_B.replace("$51,200.00", "$44,710.00")
-    fake = _fake_web([("duckduckgo.com", _DDG),
+    fake = _fake_web([("bing.com/search", _BING),
                       ("a.example", _PAGE_A),
                       ("b.example", page_b_agree)])
     result = search_web("bitcoin price", urlopen=fake)
@@ -229,7 +231,7 @@ def test_research_loop_agreeing_sources_no_note():
 
 def test_research_loop_blocked_source_snippet_fallback():
     fake = _fake_web([
-        ("duckduckgo.com", _DDG),
+        ("bing.com/search", _BING),
         ("a.example", urllib.error.HTTPError(
             "https://a.example/btc", 403, "Forbidden", None, None)),
         ("b.example", _PAGE_B)])
@@ -252,7 +254,7 @@ def test_fetch_source_timeout_is_honest():
 
 
 def test_search_without_reading_sources_keeps_snippet_detail():
-    fake = _fake_web([("duckduckgo.com", _DDG)])
+    fake = _fake_web([("bing.com/search", _BING)])
     result = search_web("bitcoin price", urlopen=fake,
                         read_sources=False)
     assert result["found"] is True
@@ -314,8 +316,8 @@ def test_knowledge_search_fallback_and_language_instruction():
 
 
 # -- Phase 8.2: Wikipedia-first knowledge, backoff, pacing ---------------------
-# Dec 15 re-run dropped 45 -> 43/50: DuckDuckGo bot-check rate-
-# limited back-to-back eval searches and knowledge honestly
+# Dec 15 re-run dropped 45 -> 43/50: the old provider's bot
+# check rate-limited back-to-back eval searches, knowledge
 # failed. Fix: Wikipedia first for knowledge, one backed-off
 # retry for blocked search, pacing between searching questions.
 
@@ -451,8 +453,8 @@ def test_wikipedia_provider_spanish_first():
     assert all("es.wikipedia.org" in u for u in seen)
 
 
-_CHALLENGE = ("<html><body>Unfortunately, bots use DuckDuckGo "
-              "too. Please complete the following challenge."
+_CHALLENGE = ("<html><body><h1>One last step</h1><p>Please "
+              "solve the challenge below to continue.</p>"
               "</body></html>")
 
 
@@ -461,11 +463,11 @@ def test_search_blocked_retries_once_with_backoff():
 
     def fake(req, timeout=None):
         calls.append(req.full_url)
-        # First pass (both endpoints) challenged; retry succeeds.
-        if len(calls) <= 2:
+        # First attempt challenged; the backed-off retry succeeds.
+        if len(calls) == 1:
             return _Resp(_CHALLENGE)
-        if "duckduckgo.com" in req.full_url:
-            return _Resp(_DDG)
+        if "bing.com/search" in req.full_url:
+            return _Resp(_BING)
         return _Resp(_PAGE_A)
 
     result = search_web("bitcoin price", urlopen=fake,
@@ -487,12 +489,12 @@ def test_search_blocked_twice_fails_honestly():
     assert result["found"] is False
     assert "bot check" in result["detail"]
     assert sleeps == [2.0]        # exactly one backed-off retry
-    assert len(calls) == 4        # 2 endpoints x 2 attempts
+    assert len(calls) == 2        # 1 provider x 2 attempts
 
 
 def test_search_no_retry_when_not_blocked():
     sleeps = []
-    fake = _fake_web([("duckduckgo.com",
+    fake = _fake_web([("bing.com/search",
                        urllib.error.URLError("boom"))])
     result = search_web("bitcoin price", urlopen=fake,
                         sleep=sleeps.append)
@@ -540,3 +542,16 @@ def test_eval_pacing_between_search_questions():
     run_evals(questions, answer_fn=fake_answer, delay=0,
               sleep=sleeps.append)
     assert sleeps == []
+
+
+# -- Phase 8.3: Bing replaces the old provider entirely -----------------------
+# Eval evidence: 45 -> 43 -> 39/50, current facts 0/10 after the
+# old provider flagged David's IP. One provider now, behind
+# SEARCH_PROVIDERS so the next one slots in without surgery.
+
+def test_search_providers_is_bing_only():
+    from web_search import SEARCH_PROVIDERS
+    assert [p["name"] for p in SEARCH_PROVIDERS] == ["Bing"]
+    url = SEARCH_PROVIDERS[0]["build_url"]("bitcoin price")
+    assert url.startswith("https://www.bing.com/search?")
+    assert "bitcoin+price" in url

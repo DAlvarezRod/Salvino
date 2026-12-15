@@ -29,8 +29,8 @@ Usage:
 Phase 8.2 pacing: questions that hit web search (current /
 knowledge routes, incl. conversation turns) are spaced by
 ``--delay`` seconds (default 1.5) so the exam measures Salvino,
-not DuckDuckGo's bot-check rate limit — back-to-back searches
-dropped the Dec 15 re-run from 45 to 43/50.
+not the search provider's bot-check rate limit —
+back-to-back searches dropped the Dec 15 re-run 45 to 43/50.
 """
 
 from __future__ import annotations

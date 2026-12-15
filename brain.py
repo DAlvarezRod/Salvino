@@ -81,7 +81,7 @@ TOOL_DESCRIPTIONS = """\
 - calculate_math(expression) — solve or calculate maths
 - ask_wikipedia(topic) — a fact from Wikipedia, with sources
 - get_formula(topic) — a physics/math formula from the curated database
-- web_search(query, max_results?) — search the web (DuckDuckGo, free) when you don't know something or another tool found nothing; cite the source
+- web_search(query, max_results?) — search the web (Bing, free) when you don't know something or another tool found nothing; cite the source
 - translate(text, target_language) — translate between languages
 - get_capabilities — what you can do
 - get_memory(key?) — what you remember about the user
@@ -531,9 +531,9 @@ class ReasoningBrain:
         an honest failure — never memory.
 
         Phase 8.2: knowledge research is Wikipedia first (free
-        API, no bot check — DuckDuckGo rate-limited the eval
-        re-run, 45 -> 43/50), web_search only on a Wikipedia
-        miss. Current facts still go straight to web_search:
+        API, no bot check — the old search provider rate-limited
+        the eval re-run, 45 -> 43/50), web_search only on a
+        Wikipedia miss. Current facts still go straight to web_search:
         Wikipedia does not know today's Bitcoin price."""
         executor = tools if isinstance(tools, ToolExecutor) else \
             _dict_tools_to_executor(tools or {},

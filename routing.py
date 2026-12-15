@@ -35,9 +35,10 @@ sees the question:
                   from memory without citing, so research runs
                   FIRST, always. Phase 8.2: that research is
                   Wikipedia first (free API, no bot check — the
-                  re-run dropped to 43/50 when DuckDuckGo
-                  rate-limited back-to-back eval searches);
-                  web_search is the fallback on a Wikipedia miss.
+                  re-run dropped to 43/50 when the old search
+                  provider rate-limited back-to-back eval
+                  searches); web_search is the fallback on a
+                  Wikipedia miss.
 6. ``daily``    — everything else. Gemini Flash-Lite, else local
                   Ollama offline fallback.
 

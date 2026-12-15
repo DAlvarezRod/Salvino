@@ -265,7 +265,7 @@ TOOL_SCHEMAS: list[dict] = [
         "function": {
             "name": "web_search",
             "description": (
-                "Search the web for anything (DuckDuckGo, free, no "
+                "Search the web for anything (Bing, free, no "
                 "key). Use it when you do not know something, or "
                 "when Wikipedia or the formula database returned "
                 "nothing — research BEFORE answering 'I don't know'. "
