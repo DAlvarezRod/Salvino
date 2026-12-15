@@ -248,4 +248,4 @@ def test_gemini_sends_x_goog_api_key_header(monkeypatch):
     from llm import GeminiProvider
     h = GeminiProvider()._headers()
     assert h["x-goog-api-key"] == "AQ.test-key"
-    assert "Authorization" not in h
+    assert h["Authorization"] == "Bearer AQ.test-key"
