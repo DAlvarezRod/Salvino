@@ -639,9 +639,11 @@ class Agent:
         if not result.get("found"):
             return None
         self.conversation.record(plain, result["detail"])
-        detail = (result["detail"]
-                  + f"\n\n(Reasoned by {result['provider']} — "
-                    "the LLM brain.)")
+        if result["provider"] == "deterministic":
+            label = "deterministic routing — no model decided this"
+        else:
+            label = f"Reasoned by {result['provider']} — the LLM brain"
+        detail = result["detail"] + f"\n\n({label}.)"
         return render_response_with_detail(
             self.name, result["kind"].title(), result["hud"], detail,
             result.get("source_url") or "",

@@ -290,27 +290,45 @@ class ReasoningBrain:
     """
 
     def __init__(self, provider=None, urlopen=None,
-                 max_iterations: int | None = None) -> None:
-        if provider is not None:
-            self.provider = provider
+                 max_iterations: int | None = None,
+                 providers: dict | None = None) -> None:
+        """Phase 7: tiered providers.
+
+        ``providers`` maps tier name -> provider ("gemini",
+        "nemotron", "ollama", "env"). A single injected
+        ``provider`` (every pre-Phase-7 test fake) becomes the
+        daily tier under its own name, so old behaviour is
+        unchanged. With neither, tiers are built from the
+        environment (llm.tier_providers).
+        """
+        if providers is not None:
+            self.providers = dict(providers)
+        elif provider is not None:
+            self.providers = {getattr(provider, "name", "llm"): provider}
         else:
-            from llm import default_llm_provider
-            self.provider = default_llm_provider(urlopen=urlopen)
+            from llm import tier_providers
+            self.providers = tier_providers(urlopen=urlopen)
+        # Back-compat: .provider is the daily-tier provider.
+        self.provider = (self.providers.get("gemini")
+                         or self.providers.get("ollama")
+                         or self.providers.get("env")
+                         or next(iter(self.providers.values()), None))
+        self._active_provider = self.provider
         self.max_iterations = max_iterations if max_iterations is not None \
             else max_tool_iterations()
 
     def available(self) -> bool:
         """True only when an LLM is actually configured."""
-        return self.provider is not None and bool(
-            getattr(self.provider, "available", lambda: False)())
+        return any(bool(getattr(p, "available", lambda: False)())
+                   for p in self.providers.values())
 
     @property
     def provider_name(self) -> str:
-        """'ollama' / 'gemini' / 'env-llm' — shown so David sees
-        which brain answered."""
-        if self.provider is None:
+        """Which brain answered last ('gemini' / 'nemotron' /
+        'ollama' / 'deterministic') — shown so David always knows."""
+        if self._active_provider is None:
             return "none"
-        return getattr(self.provider, "name", "llm")
+        return getattr(self._active_provider, "name", "llm")
 
     def _no_llm(self) -> dict:
         return {"found": False, "kind": "", "hud": "",
@@ -333,8 +351,118 @@ class ReasoningBrain:
         unknown tool — the agent then falls back to the local
         classifier instead of guessing.
         """
+        # Phase 7 deterministic routing runs BEFORE model
+        # discretion — and date routing runs even with no LLM
+        # configured, because a date is a computation, not a
+        # reasoning task. This is what makes contamination
+        # impossible: "que dia es mañana?" after a Bitcoin
+        # question never reaches a model holding Bitcoin context.
+        from routing import route_question
+        route = route_question(text)
+        if route["route"] == "date":
+            return self._reason_date(text, route, tools)
         if not self.available():
             return self._no_llm()
+        if route["route"] == "current":
+            return self._reason_current(
+                text, history, tools, memory_facts,
+                memory_save_authorized)
+        tiers = self._tiers_for(route["route"])
+        if not tiers:
+            return self._no_llm()
+        failures: list[tuple[str, str]] = []
+        for tier_name, provider in tiers:
+            self._active_provider = provider
+            self.provider = provider
+            # Nemotron privacy rule: current message ONLY — no
+            # history, no memory facts, ever.
+            if tier_name == "nemotron":
+                hist, facts = [], ""
+            else:
+                hist, facts = history, memory_facts
+            result = self._reason_with_provider(
+                text, hist, tools, facts, memory_save_authorized)
+            if result.get("found"):
+                detail = (result.get("detail") or "").strip()
+                if detail.startswith("[ESCALATE]") and \
+                        route["route"] == "daily" and \
+                        "nemotron" in self.providers:
+                    # Daily tier signalled hard: re-route this one
+                    # message to Nemotron (current message only).
+                    self._active_provider = self.providers["nemotron"]
+                    self.provider = self._active_provider
+                    esc = self._reason_with_provider(
+                        text, [], tools, "", memory_save_authorized)
+                    if esc.get("found"):
+                        esc["route"] = "hard"
+                        esc["escalated"] = True
+                        return esc
+                    result["detail"] = detail[len("[ESCALATE]"):].strip()
+                result["route"] = route["route"]
+                if failures:
+                    note = "; ".join(
+                        f"{name} unavailable ({err})"
+                        for name, err in failures)
+                    result["detail"] = (
+                        (result.get("detail") or "")
+                        + f"\n\n(Note: {note}; answered by "
+                          f"{result.get('provider')}.)")
+                    result["fallback_from"] = [n for n, _ in failures]
+                return result
+            error = result.get("error") or result.get("detail") or ""
+            from llm import classify_llm_error
+            if classify_llm_error(error) == "auth" and \
+                    len(self.providers) > 1:
+                # Invalid key: STOP. A bad key is a configuration
+                # problem David must see — never silently
+                # downgrade to another tier and hide it.
+                return {"found": True, "kind": "error",
+                        "hud": f"{tier_name} key rejected — check "
+                               "your API key.",
+                        "detail": (f"The {tier_name} tier rejected "
+                                   f"the API key ({error}). I did "
+                                   "not silently fall back to "
+                                   "another model: fix the key in "
+                                   "your environment and ask again."),
+                        "provider": tier_name, "tool": "",
+                        "source_url": "", "error": error,
+                        "route": route["route"]}
+            failures.append((tier_name, error))
+        # Every tier failed: honest failure, agent falls back to
+        # the deterministic classifier and says so.
+        last_error = failures[-1][1] if failures else "LLM failed."
+        return {"found": False, "kind": "", "hud": "",
+                "detail": last_error, "provider": self.provider_name,
+                "tool": "", "source_url": "", "error": last_error,
+                "route": route["route"]}
+
+    def _tiers_for(self, route: str) -> list[tuple[str, object]]:
+        """Ordered (tier, provider) list a route may use.
+
+        personal: gemini, then local ollama — NEVER nemotron.
+        hard: nemotron, then gemini, then ollama.
+        daily/current: gemini, then ollama, then env.
+        A single injected fake provider serves every route except
+        it is never *called* nemotron unless named so.
+        """
+        order = {
+            "personal": ("gemini", "ollama", "env"),
+            "hard": ("nemotron", "gemini", "ollama", "env"),
+            "daily": ("gemini", "ollama", "env", "nemotron"),
+            "current": ("gemini", "ollama", "env"),
+        }.get(route, ("gemini", "ollama", "env"))
+        tiers = [(name, self.providers[name]) for name in order
+                 if name in self.providers]
+        if not tiers and self.providers:
+            # Injected fake under its own name.
+            tiers = list(self.providers.items())
+            if route == "personal":
+                tiers = [(n, p) for n, p in tiers if n != "nemotron"]
+        return tiers
+
+    def _reason_with_provider(self, text, history, tools,
+                              memory_facts,
+                              memory_save_authorized) -> dict:
         if isinstance(tools, ToolExecutor):
             if hasattr(self.provider, "chat_with_tools"):
                 return self._reason_native(
@@ -355,6 +483,139 @@ class ReasoningBrain:
                 text, history, executor, memory_facts,
                 memory_save_authorized)
         return self._reason_legacy(text, history, tools or {})
+
+
+    # -- Phase 7 deterministic routes -----------------------------------------
+    def _reason_date(self, text: str, route: dict, tools) -> dict:
+        """Date/time: program computes, model never decides."""
+        self._active_provider = None
+        if isinstance(tools, ToolExecutor):
+            result = tools.execute(route["tool"], route["args"])
+        elif isinstance(tools, dict) and tools:
+            # Legacy dict tools: date/time string callables.
+            if route["tool"] == "get_datetime" and "time" in tools:
+                result = tools["time"]("")
+            elif "date" in tools:
+                from language import date_shift as _rel
+                rel = _rel(text)
+                result = tools["date"](
+                    "tomorrow" if rel == 1 else
+                    "yesterday" if rel == -1 else "")
+            else:
+                result = ToolExecutor(
+                    language=route["args"].get("language", "en")
+                ).execute(route["tool"], route["args"])
+        else:
+            result = ToolExecutor(
+                language=route["args"].get("language", "en")
+            ).execute(route["tool"], route["args"])
+        return {"found": bool(result.get("found")),
+                "kind": result.get("kind") or "date",
+                "hud": result.get("hud", ""),
+                "detail": result.get("detail", ""),
+                "provider": "deterministic",
+                "tool": route["tool"],
+                "source_url": result.get("source_url", ""),
+                "error": "" if result.get("found")
+                         else result.get("detail", ""),
+                "route": "date"}
+
+    def _reason_current(self, text, history, tools, memory_facts,
+                        memory_save_authorized) -> dict:
+        """Current facts: web_search FIRST, always. The model only
+        composes from search results, citing the source. Search
+        failure is an honest failure — never memory."""
+        executor = tools if isinstance(tools, ToolExecutor) else \
+            _dict_tools_to_executor(tools or {},
+                                    memory_save_authorized)
+        search = executor.execute("web_search", {"query": text})
+        if not search.get("found"):
+            return {"found": True, "kind": "search",
+                    "hud": "I searched, but found nothing reliable.",
+                    "detail": ("I searched the web for that and "
+                               "could not get a reliable current "
+                               "answer, so I will not guess from "
+                               "memory. Search said: "
+                               + (search.get("detail") or "no results")),
+                    "provider": "deterministic",
+                    "tool": "web_search", "source_url": "",
+                    "error": "", "route": "current"}
+        # Compose from results with the daily tier. The search
+        # result is injected as a tool message; history is NOT
+        # passed, so a previous topic cannot contaminate a
+        # current-facts answer either.
+        tiers = self._tiers_for("current")
+        failures = []
+        for tier_name, provider in tiers:
+            self._active_provider = provider
+            self.provider = provider
+            if hasattr(provider, "chat_with_tools"):
+                messages = [
+                    {"role": "system",
+                     "content": build_system_prompt(
+                         memory_facts=memory_facts)},
+                    {"role": "user", "content": text},
+                    {"role": "assistant", "content": "",
+                     "tool_calls": [{"function": {
+                         "name": "web_search",
+                         "arguments": {"query": text}}}]},
+                    {"role": "tool",
+                     "content": tool_result_to_text(search)},
+                    {"role": "user",
+                     "content": "Answer the original question "
+                                "using ONLY the search results "
+                                "above. Cite the source title and "
+                                "URL. If the results do not "
+                                "contain the answer, say so "
+                                "honestly instead of guessing."},
+                ]
+                try:
+                    reply = provider.chat_with_tools(
+                        messages, TOOL_SCHEMAS)
+                except Exception as exc:
+                    reply = {"found": False, "error": str(exc)}
+                if reply.get("found") and \
+                        (reply.get("content") or "").strip():
+                    content = reply["content"].strip()
+                    return {"found": True, "kind": "search",
+                            "hud": _first_sentence(content),
+                            "detail": content,
+                            "provider": tier_name,
+                            "tool": "web_search",
+                            "source_url": search.get("source_url", ""),
+                            "error": "", "route": "current",
+                            **({"fallback_from": failures}
+                               if failures else {})}
+                error = reply.get("error") or "empty reply"
+            else:
+                error = "provider cannot compose from search"
+            from llm import classify_llm_error
+            if classify_llm_error(error) == "auth" and \
+                    len(self.providers) > 1:
+                return {"found": True, "kind": "error",
+                        "hud": f"{tier_name} key rejected — check "
+                               "your API key.",
+                        "detail": (f"I searched and found results, "
+                                   f"but the {tier_name} tier "
+                                   f"rejected the API key "
+                                   f"({error}). I did not silently "
+                                   "fall back. Raw search result:\n"
+                                   + (search.get("detail") or "")),
+                        "provider": tier_name, "tool": "web_search",
+                        "source_url": search.get("source_url", ""),
+                        "error": error, "route": "current"}
+            failures.append(tier_name)
+        # No composer available: the raw search result is real
+        # data with a source — better than any memory answer.
+        return {"found": True, "kind": "search",
+                "hud": search.get("hud", ""),
+                "detail": (search.get("detail", "")
+                           + "\n\n(Search results shown directly; "
+                             "no model tier could compose them.)"),
+                "provider": "deterministic", "tool": "web_search",
+                "source_url": search.get("source_url", ""),
+                "error": "", "route": "current",
+                **({"fallback_from": failures} if failures else {})}
 
     # -- native function-calling loop ----------------------------------------
     def _reason_native(self, text: str, history: list[dict] | None,

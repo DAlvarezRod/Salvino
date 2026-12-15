@@ -1,4 +1,4 @@
-# Salvino — AR smart glasses agent (software prototype, Phase 6)
+# Salvino — AR smart glasses agent (software prototype, Phase 7)
 
 Paladin-style AR smart glasses, like Paladin's EDITH glasses in
 Marvel *VisionQuest* + Ray-Ban Meta: normal-looking black
@@ -808,6 +808,33 @@ not the model's judgement); latency on the RTX 3050; and the
 Gemini OpenAI-compatible endpoint with a real key. See
 `REPORT_PHASE5.md` for the full list and the exact Windows
 verification steps.
+
+## Phase 7 — tiered brain + deterministic routing
+
+Dec 13 live validation showed tool *availability* is not tool
+*use*: the 3B model had `web_search` and still answered a Bitcoin
+price from memory, then answered "que dia es mañana?" about
+Bitcoin. Phase 7 moves known categories out of model discretion
+(`routing.py`, decided in code before any model sees the question):
+
+- **Date/time** (EN+ES, incl. "hace 32 años" / "in 80 days") →
+  date tools, always. Contamination is impossible.
+- **Current facts** (price, news, weather, scores, rates) →
+  `web_search` forced first; the model only composes from results
+  and cites the source. Search failure = honest failure.
+- **Personal** (memory/facts about David) → Gemini only, never
+  NVIDIA (its free tier logs inputs/outputs).
+- **Hard** (proof/coding/design heuristic, or the daily tier's
+  `[ESCALATE]` marker) → Nemotron 3 Ultra via NVIDIA NIM
+  (`NVIDIA_API_KEY`, `NVIDIA_MODEL` default
+  `nvidia/nemotron-3-ultra-550b-a55b`), current message ONLY —
+  no history, no memory facts.
+- **Daily** → Gemini Flash-Lite (`GEMINI_API_KEY`, `GEMINI_MODEL`
+  default `gemini-3.5-flash-lite`), else local Ollama offline.
+
+Fallback: connection failure / HTTP 429 quota → next tier, with a
+note in the answer. Invalid key (400/401/403) → stop with an
+honest error, never a silent downgrade. See `REPORT_PHASE7.md`.
 
 ## Phase 6 — done (Nov 28, 2026) — actually think: research, don't dead-end
 

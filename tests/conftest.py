@@ -56,6 +56,8 @@ _LLM_ENV_VARS = (
     "LLM_MODEL",
     "GEMINI_API_KEY",
     "GEMINI_MODEL",
+    "NVIDIA_API_KEY",
+    "NVIDIA_MODEL",
     "OPENAI_API_KEY",
     "LLM_API_KEY",
     "LLM_VISION_MODEL",
