@@ -535,7 +535,7 @@ class Agent:
                                         wiki_provider=wiki)
 
         def _web_search(args: dict) -> dict:
-            """Phase 6: free, keyless web research (DuckDuckGo).
+            """Free, keyless web research (Bing HTML, Phase 8.3).
             Read-only search — results are text for the model to
             compose from, never code, never a tool call."""
             return search_web(args.get("query", ""),

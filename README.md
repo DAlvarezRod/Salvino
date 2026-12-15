@@ -878,6 +878,18 @@ backoff, and the eval runner paces search-hitting questions
 (`--delay`, default 1.5s) so the exam measures Salvino, not
 DuckDuckGo's rate limit.
 
+Phase 8.3: the 8.2 re-run scored 39/50 — knowledge recovered
+to 10/10 (Wikipedia-first works), but current facts went
+0/10: DuckDuckGo's bot check had flagged the IP outright, and
+every search honestly failed. David's call: DuckDuckGo is
+removed entirely. `web_search` now uses Bing's HTML results
+(free, keyless; `ck/a` redirect links decoded to the real
+source URL), behind a `SEARCH_PROVIDERS` list so a future
+provider slots in without surgery. Blocked searches still
+retry once after a backoff, then fail honestly naming the
+provider. Brave (429) and Mojeek (403) were checked and were
+not viable keyless alternatives.
+
 
 ## Phase 6 — done (Nov 28, 2026) — actually think: research, don't dead-end
 
@@ -893,9 +905,9 @@ What changed:
   a software prototype on the laptop — no lenses, no HUD, no camera
   exist yet. It phrases answers as what the card *would* say on the
   lens one day, never that it is showing it now.
-- **New `web_search` tool (10th tool).** Free, keyless DuckDuckGo
-  search (`web_search.py`, stdlib only): HTML endpoint first, Lite
-  endpoint as fallback when DuckDuckGo answers with a bot challenge.
+- **New `web_search` tool (10th tool).** Free, keyless web
+  search (`web_search.py`, stdlib only; DuckDuckGo then, Bing
+  since Phase 8.3 after DuckDuckGo's bot check flagged the IP).
   Results are text the model composes from, with the source cited —
   never code, never a fake. On failure (blocked, timeout, no
   results) it says so honestly.

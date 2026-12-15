@@ -106,3 +106,51 @@ Fix, approved by David (Wikipedia-first):
 
 Expected on re-run: knowledge recovers toward 9-10/10, total
 toward 48+/50 — the scoreboard will say.
+
+## Phase 8.3 — Bing replaces DuckDuckGo (Dec 15, 2026)
+
+The 8.2 re-run scored 39/50: knowledge 10/10 (Wikipedia-first
+fully worked), personal 6/6, hard 8/8 — but current facts
+0/10. DuckDuckGo's bot check had flagged David's IP after
+three eval runs in one evening; every current-facts search
+honestly failed ("I searched, but found nothing reliable").
+The score trail is the evidence: 45 -> 43 -> 39/50, with the
+drop entirely in search-dependent categories.
+
+David's decision: remove DuckDuckGo entirely rather than keep
+it as a fallback that never answers. Replacement, verified
+keyless from the build VM before building: Bing HTML
+(`https://www.bing.com/search?q=...`, browser User-Agent,
+200, results in `li.b_algo` blocks). Brave answered 429 and
+Mojeek 403 to the same check — not viable.
+
+What changed:
+
+- `web_search.py`: DuckDuckGo HTML/Lite providers deleted.
+  Bing parser (`_BingParser`): `b_algo` blocks only, `h2>a`
+  title, first `b_caption` paragraph as snippet. Title links
+  are `bing.com/ck/a` redirects whose `u=` parameter is
+  `a1` + base64url(real URL) — decoded so citations and the
+  research loop use the real source URL; Bing-internal or
+  undecodable links are dropped, never cited. Challenge-page
+  detection retargeted at Bing's ("solve the challenge",
+  captcha, unusual traffic). Public interface and result
+  shape unchanged (title/url/snippet/excerpt/date/read_error,
+  research-loop source reading, disagreement note, honest
+  failure, retry-once backoff on 403/429/challenge — error
+  now names the provider: "Bing blocked the search...").
+- `SEARCH_PROVIDERS`: minimal provider list (name, URL
+  builder, parser class), Bing the only entry — the next
+  provider is one dict, no search-logic surgery. A single
+  free provider is a single point of failure; this is where
+  the second one will land.
+- Provider name updated everywhere it was user/model-facing
+  (tool description, system prompt, agent docstring).
+  Historical mentions stay in the Phase 6/8.1/8.2 notes.
+- Tests: hermetic Bing fixtures incl. `ck/a` redirects in
+  `tests/test_phase6.py` / `tests/test_phase8.py`, redirect
+  decode cases (valid, direct, internal, broken), challenge
+  retry-then-honest-failure, provider-list shape.
+
+Expected on re-run: current facts recover toward 9-10/10,
+total toward 48+/50 — the scoreboard will say.

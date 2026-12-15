@@ -15,7 +15,7 @@ up for the first time:
 
 All tests use fakes (no live Ollama, no network): the hermetic
 conftest stubs ``urllib.request.urlopen``, so web-search tests
-inject their own fake urlopen returning canned DuckDuckGo HTML.
+inject their own fake urlopen returning canned Bing HTML.
 """
 
 import json
@@ -34,7 +34,7 @@ from llm import OllamaProvider
 from persona import PERSONA_INTRO
 from reasoning import IntentClassifier
 from tools import AUTHORIZED_TOOLS, TOOL_SCHEMAS, validate_arguments
-from web_search import _DDGParser, search_web
+from web_search import _BingParser, _clean_result_url, search_web
 
 from test_phase5_v2 import ScriptedNativeLLM
 
@@ -152,27 +152,28 @@ def _make_agent(tmp_path, brain=None, **kwargs):
                  **kwargs)
 
 
-# Canned DuckDuckGo HTML-endpoint page: one result behind the
-# uddg redirect wrapper, one plain link — both with snippets.
-_DDG_HTML_PAGE = """\
-<html><body><div class="results">
-<a rel="nofollow" class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fen.wikipedia.org%2Fwiki%2FTriple_integral&amp;rut=abc">Triple integral - Wikipedia</a>
-<a class="result__snippet" href="https://en.wikipedia.org/wiki/Triple_integral">In mathematics, a triple integral is an integral over a three-dimensional region.</a>
-<a rel="nofollow" class="result__a" href="https://mathworld.wolfram.com/TripleIntegral.html">Triple Integral -- from Wolfram MathWorld</a>
-<a class="result__snippet" href="https://mathworld.wolfram.com/TripleIntegral.html">A triple integral is a generalization of a double integral.</a>
-</div></body></html>"""
+# Canned Bing results page (Phase 8.3): two b_algo blocks —
+# one title link behind the ck/a redirect wrapper (u=a1 +
+# base64url of the real URL), one plain link — plus a non-algo
+# block that must be ignored. Snippets live in b_caption <p>.
+_BING_PAGE = """\
+<html><head><title>triple integral formula - Search</title></head>
+<body><ol id="b_results">
+<li class="b_ans"><h2><a href="https://www.bing.com/search?q=related">Related searches</a></h2></li>
+<li class="b_algo" data-id="1">
+<div class="b_tpcn"><a class="tilk" href="https://en.wikipedia.org/wiki/Triple_integral"><div class="tptxt"><div class="tptt">Wikipedia</div><div class="tpmeta"><cite>en.wikipedia.org</cite></div></div></a></div>
+<h2><a href="https://www.bing.com/ck/a?!&amp;&amp;p=abc123&amp;u=a1aHR0cHM6Ly9lbi53aWtpcGVkaWEub3JnL3dpa2kvVHJpcGxlX2ludGVncmFs&amp;ntb=1" h="ID=SERP,5104.2">Triple integral - <strong>Wikipedia</strong></a></h2>
+<div class="b_caption"><p class="b_lineclamp2">In mathematics, a triple integral is an integral over a three-dimensional region.</p>
+<div class="b_attribution"><cite>en.wikipedia.org/wiki/Triple_integral</cite></div></div></li>
+<li class="b_algo" data-id="2">
+<h2><a href="https://mathworld.wolfram.com/TripleIntegral.html">Triple Integral -- from Wolfram MathWorld</a></h2>
+<div class="b_caption"><p class="b_lineclamp2">A triple integral is a generalization of a double integral.</p></div></li>
+</ol></body></html>"""
 
-# Canned DuckDuckGo Lite page (different classes, same idea).
-_DDG_LITE_PAGE = """\
-<html><body><table>
-<tr><td><a class="result-link" href="https://en.wikipedia.org/wiki/Triple_integral">Triple integral - Wikipedia</a></td></tr>
-<tr><td class="result-snippet">In mathematics, a triple integral is an integral over a three-dimensional region.</td></tr>
-</table></body></html>"""
-
+# Canned Bing bot-challenge page.
 _CHALLENGE_PAGE = """\
-<html><body><h1>DuckDuckGo</h1>
-<p>Unfortunately, bots use DuckDuckGo too.</p>
-<p>Please complete the following challenge to confirm this search was made by a human.</p>
+<html><body><h1>One last step</h1>
+<p>Please solve the challenge below to continue.</p>
 </body></html>"""
 
 _EMPTY_PAGE = "<html><body><p>no results here</p></body></html>"
@@ -229,56 +230,79 @@ def test_ask_with_reasoning_prompt_is_honest_about_prototype():
 # 2. web_search tool — parsing, failure, validation
 # ---------------------------------------------------------------------------
 
-def test_web_search_parses_duckduckgo_html():
-    fake = FakeUrlopen([("duckduckgo.com", _DDG_HTML_PAGE)])
+def test_web_search_parses_bing_html():
+    fake = FakeUrlopen([("bing.com/search", _BING_PAGE)])
     result = search_web("triple integral formula", urlopen=fake)
     assert result["found"] is True
     assert len(result["results"]) == 2
     first, second = result["results"]
-    # The uddg redirect wrapper is decoded to the real URL.
+    # The ck/a redirect wrapper is decoded to the real URL.
     assert first["url"] == "https://en.wikipedia.org/wiki/Triple_integral"
     assert "Triple integral" in first["title"]
     assert "three-dimensional region" in first["snippet"]
     assert second["url"] == "https://mathworld.wolfram.com/TripleIntegral.html"
+    assert "generalization of a double integral" in second["snippet"]
     assert result["source_url"] == first["url"]
     assert first["url"] in result["detail"]
     assert result["kind"] == "web_search"
+    assert any("bing.com/search" in u for u in fake.seen)
 
 
 def test_web_search_parser_directly():
-    parser = _DDGParser()
-    parser.feed(_DDG_HTML_PAGE)
+    parser = _BingParser()
+    parser.feed(_BING_PAGE)
     assert len(parser.results) == 2
     assert parser.results[0]["url"] == \
         "https://en.wikipedia.org/wiki/Triple_integral"
 
 
-def test_web_search_lite_fallback_when_html_endpoint_is_challenged():
-    fake = FakeUrlopen([("html.duckduckgo.com", _CHALLENGE_PAGE),
-                        ("lite.duckduckgo.com", _DDG_LITE_PAGE)])
-    result = search_web("triple integral formula", urlopen=fake)
-    assert result["found"] is True
-    assert len(result["results"]) == 1
-    assert result["results"][0]["url"] == \
-        "https://en.wikipedia.org/wiki/Triple_integral"
-    assert "three-dimensional region" in result["results"][0]["snippet"]
-    # Both endpoints were tried: HTML first, Lite after the challenge.
-    assert any("html.duckduckgo.com" in u for u in fake.seen)
-    assert any("lite.duckduckgo.com" in u for u in fake.seen)
+def test_bing_redirect_decode():
+    # u = "a1" + base64url(real URL), padding stripped.
+    assert _clean_result_url(
+        "https://www.bing.com/ck/a?!&&p=x&u=a1aHR0cHM6Ly9hLmV4"
+        "YW1wbGUvYnRj&ntb=1") == "https://a.example/btc"
+    # Plain external links pass through untouched.
+    assert _clean_result_url("https://example.com/page") == \
+        "https://example.com/page"
+    # Bing-internal links and broken redirects are dropped,
+    # never cited as if they were sources.
+    assert _clean_result_url(
+        "https://www.bing.com/search?q=bitcoin") == ""
+    assert _clean_result_url(
+        "https://www.bing.com/ck/a?u=a1!!!not-base64!!!") == ""
+    assert _clean_result_url(
+        "https://www.bing.com/ck/a?u=missing-prefix") == ""
+    assert _clean_result_url("") == ""
+
+
+def test_web_search_challenge_page_is_honest():
+    # Phase 8.3: one provider (Bing). A challenge page is a
+    # blocked search: one backed-off retry, then honest failure
+    # naming the provider — never fabricated results.
+    fake = FakeUrlopen([("bing.com/search", _CHALLENGE_PAGE)])
+    sleeps = []
+    result = search_web("triple integral formula", urlopen=fake,
+                        sleep=sleeps.append)
+    assert result["found"] is False
+    assert result["results"] == []
+    assert "Bing blocked the search with a bot check" in \
+        result["detail"]
+    assert sleeps == [2.0]        # exactly one backed-off retry
+    assert len(fake.seen) == 2    # first attempt + retry
 
 
 def test_web_search_no_results_is_honest():
-    fake = FakeUrlopen([("duckduckgo.com", _EMPTY_PAGE)])
+    fake = FakeUrlopen([("bing.com/search", _EMPTY_PAGE)])
     result = search_web("zzzqqq not a real thing", urlopen=fake)
     assert result["found"] is False
     assert result["results"] == []
     assert "No web results" in result["detail"]
-    # It tried both endpoints before admitting defeat.
-    assert len(fake.seen) == 2
+    # One provider, no retry: empty is not blocked.
+    assert len(fake.seen) == 1
 
 
 def test_web_search_network_failure_is_honest():
-    fake = FakeUrlopen([("duckduckgo.com",
+    fake = FakeUrlopen([("bing.com/search",
                          urllib.error.URLError("boom"))])
     result = search_web("triple integral formula", urlopen=fake)
     assert result["found"] is False
@@ -339,7 +363,7 @@ def test_brain_researches_after_formula_miss(tmp_path):
     get_formula, it misses (triple integral is NOT in the DB),
     the model calls web_search, and the answer comes from the
     search results — with the source cited, never a dead-end."""
-    fake = FakeUrlopen([("duckduckgo.com", _DDG_HTML_PAGE)])
+    fake = FakeUrlopen([("bing.com/search", _BING_PAGE)])
     brain = ReasoningBrain(provider=ResearchingNativeLLM())
     agent = _make_agent(tmp_path, brain=brain, urlopen=fake)
     out, should_exit = agent.handle(
@@ -350,7 +374,7 @@ def test_brain_researches_after_formula_miss(tmp_path):
     # raw sourced results shown when composer unavailable.
     assert "en.wikipedia.org/wiki/Triple_integral" in out
     assert "deterministic routing" in out
-    assert any("duckduckgo.com" in u for u in fake.seen)
+    assert any("bing.com/search" in u for u in fake.seen)
 
 
 # ---------------------------------------------------------------------------

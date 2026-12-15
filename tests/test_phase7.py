@@ -132,7 +132,7 @@ def test_current_search_failure_is_honest_never_memory():
     gemini = FakeTier("gemini", reply="Bitcoin is $50,000, trust me.")
     brain = ReasoningBrain(providers={"gemini": gemini})
     failed = {"found": False, "kind": "search", "hud": "No results",
-              "detail": "DuckDuckGo blocked the request.",
+              "detail": "Bing blocked the request.",
               "source_url": ""}
     result = brain.reason("what is the current price of bitcoin?",
                           tools=_executor(search_result=failed))
