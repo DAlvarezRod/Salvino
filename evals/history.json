@@ -158,5 +158,48 @@
       "know-10",
       "pers-06"
     ]
+  },
+  {
+    "date": "2026-12-15T23:52:17.342499+00:00",
+    "score": 49,
+    "total": 55,
+    "by_category": {
+      "dates": {
+        "passed": 8,
+        "total": 8
+      },
+      "current": {
+        "passed": 8,
+        "total": 10
+      },
+      "knowledge": {
+        "passed": 8,
+        "total": 10
+      },
+      "personal": {
+        "passed": 5,
+        "total": 6
+      },
+      "conversation": {
+        "passed": 8,
+        "total": 8
+      },
+      "hard": {
+        "passed": 8,
+        "total": 8
+      },
+      "memory": {
+        "passed": 4,
+        "total": 5
+      }
+    },
+    "failed": [
+      "cur-01",
+      "cur-07",
+      "know-05",
+      "know-06",
+      "pers-06",
+      "mem-05"
+    ]
   }
 ]
