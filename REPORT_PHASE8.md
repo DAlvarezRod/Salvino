@@ -69,3 +69,9 @@ evals/history.json — commit it; that file is the scoreboard.
 - Disagreement detection covers prominent $ figures only.
 - Fetching arbitrary pages: some sites block bots (403) — noted
   honestly, snippet fallback, never fabricated.
+
+## Phase 8.1 — knowledge routing (Dec 15, 2026)
+First eval 45/50, knowledge 6/10 (no source cited, Spanish term misses).
+Knowledge questions now route deterministically: formula DB first for
+formula asks, else web_search forced, compose citing source in the
+question's language. Expected: knowledge 9-10/10 on re-run.

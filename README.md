@@ -860,6 +860,14 @@ shown instead of one being picked silently. Page text is data
 for composition, never instructions, never executed. See
 `REPORT_PHASE8.md`.
 
+Phase 8.1: first eval scored 45/50, knowledge 6/10 — the daily
+tier answered knowledge questions from memory without citing.
+Knowledge questions (what is / explain / formula / who was /
+difference between / how does / define, EN+ES) now route
+deterministically like current facts: formula DB first for
+formula asks, else web_search forced, answer composed from
+results with source cited, in the question's language.
+
 
 ## Phase 6 — done (Nov 28, 2026) — actually think: research, don't dead-end
 

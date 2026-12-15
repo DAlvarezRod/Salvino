@@ -271,7 +271,7 @@ def test_brain_call_formula_uses_real_db(tmp_path):
                           tools=make_tools(tmp_path))
     assert result["found"] is True
     assert result["kind"] == "formula"
-    assert result["tool"] == "formula"
+    assert result["tool"] == "get_formula"
     assert "v = d / t" in result["detail"]
     assert "v = d / t" in result["hud"]
 
@@ -462,9 +462,9 @@ def test_davids_eight_inputs_with_mocked_llm(tmp_path, text, card, needle):
     assert should_exit is False, out
     assert card in out, out
     assert "HMM" not in out, out
-    # Phase 7: the date input is deterministic-routed, the
-    # other seven are reasoned by the (fake) LLM.
-    if text == "que dia es mañana?":
+    # Phase 7/8.1: date + formula inputs are deterministic-
+    # routed, the rest are reasoned by the (fake) LLM.
+    if text == "que dia es mañana?" or "formula" in text:
         assert "deterministic routing" in out, out
     else:
         assert "Reasoned by fake-llm" in out, out

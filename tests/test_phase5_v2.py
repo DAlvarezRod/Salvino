@@ -474,14 +474,14 @@ def test_native_brain_recovers_tool_call_emitted_as_text_json():
                 "source_url": "https://en.wikipedia.org/wiki/Photosynthesis"}
 
     brain = _native_brain({
-        "what is photosynthesis": {
+        "tell me about photosynthesis": {
             "content": '{"name": "get_wikipedia", "parameters": '
                        '{"topic": "photosynthesis"}}',
             "tool_calls": []},
     })
     executor = ToolExecutor(handlers={"ask_wikipedia": _wiki},
                             now=FIXED_NOW)
-    result = brain.reason("what is photosynthesis", tools=executor)
+    result = brain.reason("tell me about photosynthesis", tools=executor)
     assert calls == [{"topic": "photosynthesis"}]
     assert result["found"] is True
     assert result["tool"] == "ask_wikipedia"

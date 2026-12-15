@@ -340,7 +340,7 @@
       "id": "know-01",
       "category": "knowledge",
       "question": "what is the formula of a triple integral?",
-      "expected_route": "daily",
+      "expected_route": "knowledge",
       "checks": {
         "contains_any": [
           "∫",
@@ -356,7 +356,7 @@
       "id": "know-02",
       "category": "knowledge",
       "question": "¿qué es la fotosíntesis?",
-      "expected_route": "daily",
+      "expected_route": "knowledge",
       "checks": {
         "contains_any": [
           "luz",
@@ -374,7 +374,7 @@
       "id": "know-03",
       "category": "knowledge",
       "question": "what is photosynthesis?",
-      "expected_route": "daily",
+      "expected_route": "knowledge",
       "checks": {
         "contains_any": [
           "light",
@@ -390,7 +390,7 @@
       "id": "know-04",
       "category": "knowledge",
       "question": "what is the formula for velocity?",
-      "expected_route": "daily",
+      "expected_route": "knowledge",
       "checks": {
         "contains_any": [
           "distance",
@@ -407,7 +407,7 @@
       "id": "know-05",
       "category": "knowledge",
       "question": "explain recursion in programming",
-      "expected_route": "daily",
+      "expected_route": "knowledge",
       "checks": {
         "contains_any": [
           "itself",
@@ -423,7 +423,7 @@
       "id": "know-06",
       "category": "knowledge",
       "question": "¿qué es una integral definida?",
-      "expected_route": "daily",
+      "expected_route": "knowledge",
       "checks": {
         "contains_any": [
           "área",
@@ -440,7 +440,7 @@
       "id": "know-07",
       "category": "knowledge",
       "question": "who was Salvino D'Armate?",
-      "expected_route": "daily",
+      "expected_route": "knowledge",
       "checks": {
         "contains_any": [
           "eyeglasses",
@@ -458,7 +458,7 @@
       "id": "know-08",
       "category": "knowledge",
       "question": "what is a waveguide in AR glasses?",
-      "expected_route": "daily",
+      "expected_route": "knowledge",
       "checks": {
         "contains_any": [
           "light",
@@ -474,7 +474,7 @@
       "id": "know-09",
       "category": "knowledge",
       "question": "¿qué es la entropía?",
-      "expected_route": "daily",
+      "expected_route": "knowledge",
       "checks": {
         "contains_any": [
           "desorden",
@@ -491,7 +491,7 @@
       "id": "know-10",
       "category": "knowledge",
       "question": "what is the difference between a stack and a queue?",
-      "expected_route": "daily",
+      "expected_route": "knowledge",
       "checks": {
         "contains_any": [
           "lifo",
