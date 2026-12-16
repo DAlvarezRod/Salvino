@@ -992,6 +992,20 @@ token-by-token), and one shared Agent means one conversation
 — clients share memory/context by design, requests serialize.
 See `REPORT_PHASE10.md`.
 
+**Phase 10.1 (pre-Phase-11 fixes).** (1) Search queries are
+cleaned to keywords before Bing sees them
+(`web_search.clean_search_query`): "What's Bitcoin price?" —
+which Bing read as a WhatsApp/definition query on the phone —
+now searches `bitcoin price today`; "¿cuánto cuesta el dólar
+hoy?" searches `dólar hoy`. (2) Phone token: asked only on a
+401, then persisted in localStorage with a visible "token
+saved" state and a Change token button. localStorage is per
+origin (scheme + IP + port), so bookmark the exact
+`http://<PC-IP>:8000` address — if DHCP reassigns the PC's IP,
+the new address is a new origin and asks once more. To change
+the token itself: `setx SALVINO_TOKEN "<new>"` on the PC,
+restart uvicorn, then Change token on the phone.
+
 
 ## Phase 6 — done (Nov 28, 2026) — actually think: research, don't dead-end
 

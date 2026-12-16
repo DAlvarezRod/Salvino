@@ -42,12 +42,21 @@
            border-radius:12px; padding:0 18px; font-size:16px; }
   button:disabled { opacity:.45; }
   #mic { background:#23232b; color:var(--dim); padding:0 14px; }
+  #tokenbar { display:flex; align-items:center; gap:10px; margin-top:6px; }
+  #tokenstate { color:var(--dim); font-size:12px; }
+  #changetoken { background:none; color:var(--amber); border:1px solid #2c2c35;
+                 border-radius:8px; padding:3px 10px; font-size:12px;
+                 font-weight:600; }
 </style>
 </head>
 <body>
 <header>
   <h1><span class="dot">◉</span> Salvino</h1>
   <p>Phone client — same brain, same memory. Cards render as the lens would show them.</p>
+  <div id="tokenbar">
+    <span id="tokenstate"></span>
+    <button id="changetoken" type="button">Change token</button>
+  </div>
 </header>
 <div id="log"></div>
 <form id="form">
@@ -63,8 +72,34 @@ const form = document.getElementById('form');
 const input = document.getElementById('text');
 const sendBtn = document.getElementById('send');
 
-// Token: asked once, kept on this phone only.
+// Token: asked once (only on a 401), kept on this phone only.
+// localStorage is per origin — scheme + IP + port — so it is
+// remembered for http://<PC-IP>:8000 specifically. Bookmark that
+// exact address; a different IP (DHCP can reassign the PC's)
+// is a different origin and will ask again. Phase 10.1.
+const tokenState = document.getElementById('tokenstate');
 let token = localStorage.getItem('salvino_token') || '';
+
+function showTokenState() {
+  tokenState.textContent = token
+    ? '🔒 token saved on this phone'
+    : 'no token saved yet — asked once, then remembered';
+}
+function saveToken(value) {
+  token = (value || '').trim();
+  if (token) localStorage.setItem('salvino_token', token);
+  else localStorage.removeItem('salvino_token');
+  showTokenState();
+}
+showTokenState();
+
+document.getElementById('changetoken').addEventListener('click', () => {
+  const entered = prompt(
+    'New Salvino token (must match SALVINO_TOKEN on the PC). ' +
+    'Leave empty to forget the saved one:', '');
+  if (entered === null) return;  // cancelled: keep the old one
+  saveToken(entered);
+});
 
 function addYou(text) {
   const el = document.createElement('div');
@@ -115,13 +150,20 @@ async function ask(text) {
       body: JSON.stringify({text})
     });
     if (res.status === 401) {
-      token = prompt('Salvino token (SALVINO_TOKEN on the PC):') || '';
-      localStorage.setItem('salvino_token', token);
-      res = await fetch('/ask', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', 'X-Salvino-Token': token},
-        body: JSON.stringify({text})
-      });
+      // The one time it asks: no token saved, or the saved one
+      // no longer matches the PC. A cancelled/empty prompt
+      // stores nothing and does not retry — no prompt loop.
+      const entered = prompt(
+        'Salvino token (SALVINO_TOKEN on the PC) — saved on ' +
+        'this phone after this:', '');
+      if (entered && entered.trim()) {
+        saveToken(entered);
+        res = await fetch('/ask', {
+          method: 'POST',
+          headers: {'Content-Type': 'application/json', 'X-Salvino-Token': token},
+          body: JSON.stringify({text})
+        });
+      }
     }
     thinking.remove();
     if (!res.ok) {
