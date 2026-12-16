@@ -6,3 +6,4 @@ data/captures.json
 data/missed.json
 data/salvino.db
 *.pyc
+certs/

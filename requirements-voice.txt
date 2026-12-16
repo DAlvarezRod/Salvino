@@ -1,0 +1,8 @@
+# Phase 11 — PC voice extras (optional; base install + CI stay light).
+# Install on the Victus:  pip install -r requirements-voice.txt
+openwakeword>=0.6
+sounddevice>=0.4
+faster-whisper>=1.0
+pyttsx3>=2.90
+# Only for make_cert.py (self-signed https so the phone mic works):
+cryptography>=42

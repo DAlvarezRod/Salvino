@@ -41,7 +41,14 @@
   button { background:var(--amber); color:#14100a; border:0; font-weight:700;
            border-radius:12px; padding:0 18px; font-size:16px; }
   button:disabled { opacity:.45; }
-  #mic { background:#23232b; color:var(--dim); padding:0 14px; }
+  #mic { background:#23232b; color:var(--text); padding:0 14px; }
+  #mic.listening { background:#7a1f1f; color:#fff; }
+  #voicebar { display:flex; align-items:center; gap:10px; margin-top:6px;
+              flex-wrap:wrap; }
+  #voicestate { color:var(--dim); font-size:12px; }
+  .voicebtn { background:none; color:var(--amber);
+              border:1px solid #2c2c35; border-radius:8px;
+              padding:3px 10px; font-size:12px; font-weight:600; }
   #tokenbar { display:flex; align-items:center; gap:10px; margin-top:6px; }
   #tokenstate { color:var(--dim); font-size:12px; }
   #changetoken { background:none; color:var(--amber); border:1px solid #2c2c35;
@@ -57,11 +64,15 @@
     <span id="tokenstate"></span>
     <button id="changetoken" type="button">Change token</button>
   </div>
+  <div id="voicebar">
+    <button id="langtoggle" class="voicebtn" type="button">🎙 ES</button>
+    <button id="speaktoggle" class="voicebtn" type="button">🔊 replies on</button>
+    <span id="voicestate"></span>
+  </div>
 </header>
 <div id="log"></div>
 <form id="form">
-  <button id="mic" type="button" disabled
-          title="Voice arrives in Phase 11 — typing only for now">🎙</button>
+  <button id="mic" type="button" title="Talk to Salvino">🎙</button>
   <input id="text" type="text" autocomplete="off"
          placeholder="hey Salvino, …" aria-label="Message to Salvino">
   <button id="send" type="submit">Ask</button>
@@ -169,13 +180,16 @@ async function ask(text) {
     if (!res.ok) {
       addCard({title: 'Error', body: 'Server said ' + res.status + '.',
                detail: 'Check the token, or that uvicorn is still running on the PC.'});
-      return;
+      return null;
     }
-    addCard(await res.json());
+    const card = await res.json();
+    addCard(card);
+    return card;
   } catch (err) {
     thinking.remove();
     addCard({title: 'Offline', body: 'Could not reach Salvino.',
              detail: 'Is uvicorn running on the PC, and is this phone on the same WiFi?'});
+    return null;
   } finally {
     sendBtn.disabled = false;
     input.focus();
@@ -190,6 +204,93 @@ form.addEventListener('submit', (e) => {
   ask(text);
 });
 input.focus();
+
+// ---- Phase 11 voice: Web Speech API -------------------------------
+// Mic needs a secure origin: https:// (see make_cert.py) or
+// localhost. On plain http://<PC-IP> the browser blocks it and we
+// say so honestly instead of a dead button.
+const micBtn = document.getElementById('mic');
+const voiceState = document.getElementById('voicestate');
+const langToggle = document.getElementById('langtoggle');
+const speakToggle = document.getElementById('speaktoggle');
+let voiceLang = localStorage.getItem('salvino_voice_lang') || 'es-CO';
+let speakReplies = localStorage.getItem('salvino_speak') !== 'off';
+const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+let recognition = null;
+let listening = false;
+
+function showVoiceState() {
+  langToggle.textContent = '🎙 ' + (voiceLang === 'es-CO' ? 'ES' : 'EN');
+  speakToggle.textContent = speakReplies ? '🔊 replies on' : '🔇 replies off';
+  if (!Recognition) {
+    voiceState.textContent = 'voice input not supported in this browser — typing still works';
+    micBtn.disabled = true;
+  } else if (!window.isSecureContext) {
+    voiceState.textContent = 'mic needs https — run make_cert.py on the PC, serve with --ssl-*, open the https:// address';
+  } else {
+    voiceState.textContent = listening ? '● listening…' : 'tap 🎙 and talk';
+  }
+}
+langToggle.addEventListener('click', () => {
+  voiceLang = voiceLang === 'es-CO' ? 'en-US' : 'es-CO';
+  localStorage.setItem('salvino_voice_lang', voiceLang);
+  showVoiceState();
+});
+speakToggle.addEventListener('click', () => {
+  speakReplies = !speakReplies;
+  localStorage.setItem('salvino_speak', speakReplies ? 'on' : 'off');
+  if (!speakReplies && window.speechSynthesis) speechSynthesis.cancel();
+  showVoiceState();
+});
+
+function speakReply(card) {
+  if (!speakReplies || !card || !window.speechSynthesis) return;
+  const text = (card.body || '').trim();
+  if (!text) return;
+  speechSynthesis.cancel();
+  const utter = new SpeechSynthesisUtterance(text);
+  utter.lang = voiceLang;
+  speechSynthesis.speak(utter);
+}
+
+micBtn.addEventListener('click', () => {
+  if (!Recognition) { showVoiceState(); return; }
+  if (!window.isSecureContext) {
+    addCard({title: 'Voice', body: 'The browser blocks the mic on plain http.',
+             detail: 'On the PC: python make_cert.py --host <PC-IP>, then uvicorn with --ssl-keyfile certs/key.pem --ssl-certfile certs/cert.pem, and open the https:// address here. Accept the one-time self-signed warning.'});
+    return;
+  }
+  if (listening && recognition) { recognition.stop(); return; }
+  recognition = new Recognition();
+  recognition.lang = voiceLang;
+  recognition.interimResults = true;
+  recognition.continuous = false;
+  recognition.onstart = () => {
+    listening = true; micBtn.classList.add('listening'); showVoiceState();
+  };
+  recognition.onresult = async (event) => {
+    let interim = '', finalText = '';
+    for (const result of event.results) {
+      if (result.isFinal) finalText += result[0].transcript;
+      else interim += result[0].transcript;
+    }
+    input.value = finalText || interim;
+    if (finalText.trim()) {
+      input.value = '';
+      const card = await ask(finalText.trim());
+      speakReply(card);
+    }
+  };
+  recognition.onerror = (event) => {
+    voiceState.textContent = 'mic error: ' + event.error +
+      (event.error === 'not-allowed' ? ' — allow microphone access for this site' : '');
+  };
+  recognition.onend = () => {
+    listening = false; micBtn.classList.remove('listening'); showVoiceState();
+  };
+  recognition.start();
+});
+showVoiceState();
 </script>
 </body>
 </html>

@@ -1,4 +1,4 @@
-# Salvino — AR smart glasses agent (software prototype, Phase 10)
+# Salvino — AR smart glasses agent (software prototype, Phase 11)
 
 Paladin-style AR smart glasses, like Paladin's EDITH glasses in
 Marvel *VisionQuest* + Ray-Ban Meta: normal-looking black
@@ -1006,6 +1006,60 @@ the new address is a new origin and asks once more. To change
 the token itself: `setx SALVINO_TOKEN "<new>"` on the PC,
 restart uvicorn, then Change token on the phone.
 
+
+
+## Phase 11 — voice properly: wake word, listening, spoken replies
+
+Two surfaces, same brain:
+
+**Phone page mic is live.** Tap 🎙, talk (ES/EN toggle, es-CO /
+en-US), the transcript goes through the same `/ask` pipeline, the
+card renders, and the reply is spoken back (🔊 toggle). Browsers
+only allow the mic on secure origins — https or localhost — so
+over plain `http://<PC-IP>:8000` the page says so honestly and
+points at the fix: a self-signed cert.
+
+```powershell
+pip install cryptography
+python make_cert.py --host 192.168.1.145   # your PC's LAN IP
+uvicorn server:app --host 0.0.0.0 --port 8000 --ssl-keyfile certs/key.pem --ssl-certfile certs/cert.pem
+```
+
+Open `https://192.168.1.145:8000` on the iPhone, accept the
+one-time self-signed warning (expected — your cert, your LAN),
+enter the token once more (https is a new origin for
+localStorage), and the mic unlocks. `certs/` is gitignored —
+never commit a private key.
+
+**PC continuous listening:**
+
+```powershell
+pip install -r requirements-voice.txt
+python agent.py --voice
+```
+
+Wake detection is openWakeWord, pluggable and honest about the
+one thing that does not exist yet: there is **no pretrained
+"hey Salvino" model**. In order:
+
+1. `SALVINO_WAKE_MODEL=<path>.onnx` — your custom model, once
+   trained (synthetic-data path in `REPORT_PHASE11.md`).
+2. openwakeword installed, no custom model — pretrained
+   **"hey Jarvis" as a labelled placeholder**. Saying it wakes
+   Salvino; the terminal says placeholder, never pretends it
+   heard "hey Salvino".
+3. Neither — transcript fallback: utterances are transcribed
+   and checked for "hey Salvino" / "oye salvino". Works today,
+   more CPU/latency, labelled as such.
+
+After wake: record until silence (energy VAD endpointing),
+transcribe with faster-whisper locally (SpeechRecognition/Google
+only as labelled fallback), answer through the normal pipeline,
+speak the reply with pyttsx3 (print-only, honestly labelled, if
+absent). Listening indicator always visible; "mute" / "unmute" /
+"stop listening" work by voice; **audio is never stored**.
+`requirements-voice.txt` is separate so the base install and CI
+stay light; every voice import is lazy.
 
 ## Phase 6 — done (Nov 28, 2026) — actually think: research, don't dead-end
 

@@ -1225,8 +1225,15 @@ def main() -> None:
 
     ``python agent.py --server http://localhost:8000`` runs the
     Phase 10 thin client instead (brain in server.py).
+    ``python agent.py --voice`` runs the Phase 11 continuous
+    listening loop (wake word -> record -> transcribe -> answer
+    out loud; needs requirements-voice.txt).
     """
     import sys
+    if "--voice" in sys.argv:
+        from voice import run_voice_loop
+        run_voice_loop(Agent())
+        return
     if "--server" in sys.argv:
         idx = sys.argv.index("--server")
         url = (sys.argv[idx + 1] if idx + 1 < len(sys.argv)
