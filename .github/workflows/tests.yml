@@ -1,7 +1,9 @@
 name: tests
+
 on:
   push:
   pull_request:
+
 jobs:
   pytest:
     runs-on: ubuntu-latest
@@ -10,5 +12,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install pytest Pillow sympy
-      - run: python -m pytest -q
+      - name: Install dependencies
+        # fastapi + httpx: Phase 10 server tests (TestClient).
+        run: pip install pytest Pillow sympy fastapi httpx
+      - name: Run tests
+        run: python -m pytest -q

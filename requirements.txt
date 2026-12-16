@@ -1,0 +1,5 @@
+# Phase 10 — API server (the brain itself still runs on stdlib;
+# these are only for serving it to phone/glasses clients).
+fastapi>=0.110
+uvicorn>=0.29
+websockets>=12

@@ -1167,8 +1167,72 @@ class Agent:
         ), False
 
 
+def _server_client(base_url: str) -> None:
+    """Phase 10 thin terminal client: the brain lives in
+    ``server.py``; this loop only sends text and renders the
+    card JSON it gets back (stdlib urllib, no new deps).
+
+        python agent.py --server http://localhost:8000
+
+    Token comes from SALVINO_TOKEN when the server requires it.
+    """
+    import json
+    import urllib.error
+    import urllib.request
+
+    base = base_url.rstrip("/")
+    token = os.environ.get("SALVINO_TOKEN", "")
+    print(render_response(AGENT_NAME, "Ready",
+                          f"{AGENT_NAME} via {base} — thin client, "
+                          "brain on the server."))
+    while True:
+        try:
+            raw = input("\n> ")
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+        if not raw.strip():
+            continue
+        req = urllib.request.Request(
+            base + "/ask",
+            data=json.dumps({"text": raw}).encode("utf-8"),
+            headers={"Content-Type": "application/json",
+                     "X-Salvino-Token": token},
+            method="POST")
+        try:
+            with urllib.request.urlopen(req, timeout=120) as resp:
+                card = json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            print(render_error(
+                AGENT_NAME,
+                f"Server said {exc.code} — check SALVINO_TOKEN."))
+            continue
+        except Exception as exc:  # URLError etc: honest offline
+            print(render_error(
+                AGENT_NAME,
+                f"Cannot reach {base} ({exc}). Is uvicorn running?"))
+            continue
+        print(render_response_with_detail(
+            AGENT_NAME, card.get("title") or "Salvino",
+            card.get("body") or "", card.get("detail") or "",
+            card.get("source") or ""))
+        if card.get("should_exit"):
+            break
+
+
 def main() -> None:
-    """REPL loop: read a line, handle it, print the HUD card."""
+    """REPL loop: read a line, handle it, print the HUD card.
+
+    ``python agent.py --server http://localhost:8000`` runs the
+    Phase 10 thin client instead (brain in server.py).
+    """
+    import sys
+    if "--server" in sys.argv:
+        idx = sys.argv.index("--server")
+        url = (sys.argv[idx + 1] if idx + 1 < len(sys.argv)
+               else "http://localhost:8000")
+        _server_client(url)
+        return
     agent = Agent()
     print(render_response(agent.name, "Ready",
                           f"{agent.name} online. Type 'help' — or '{WAKE_WORD}, ...'"))
