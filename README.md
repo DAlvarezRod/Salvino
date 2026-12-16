@@ -1,4 +1,4 @@
-# Salvino — AR smart glasses agent (software prototype, Phase 9)
+# Salvino — AR smart glasses agent (software prototype, Phase 10)
 
 Paladin-style AR smart glasses, like Paladin's EDITH glasses in
 Marvel *VisionQuest* + Ray-Ban Meta: normal-looking black
@@ -937,6 +937,60 @@ memory questions: episode recall EN+ES, profile fact,
 remember-when, and forget-actually-forgetting — seeded via a
 `setup` field the runner applies to the real store). See
 `REPORT_PHASE9.md`.
+
+## Phase 10 — API server: the brain leaves the terminal
+
+Salvino is now a server; terminal, phone, and someday glasses
+are clients. `server.py` (FastAPI) is a thin transport layer —
+every request runs the exact same `Agent.handle()` pipeline
+(routing, tiers, tools, memory, honesty rules) and returns
+the HUD card as structured JSON
+`{title, body, detail, route, source, latency_ms}`. That JSON
+is the HUD Engine contract: the brain emits cards, clients
+render them.
+
+- `POST /ask` `{"text": "..."}` → card JSON
+- `WS /stream` → `{"type": "thinking"}` then the final card
+- `GET /health` → status (warns loudly when no token is set)
+- `GET /` → phone page (`static/index.html`): dark HUD-card
+  UI, amber accent, token asked once and kept in the phone's
+  localStorage. Mic button is present but disabled — voice is
+  Phase 11, and the page says so instead of faking it.
+
+Auth: set `SALVINO_TOKEN`; when set, `/ask` needs header
+`X-Salvino-Token` and `/stream` needs `?token=...` (401 /
+close 4401 otherwise). When unset, auth is disabled and
+`/health` warns — localhost only in that state.
+
+Run it on the Victus (Windows / PowerShell):
+
+```powershell
+cd C:\Proyectos\Salvino
+pip install -r requirements.txt
+setx SALVINO_TOKEN "pick-a-long-random-token"
+# close and reopen PowerShell so setx takes effect
+uvicorn server:app --host 0.0.0.0 --port 8000
+```
+
+On the iPhone (same WiFi): find the PC's IP with `ipconfig`
+(the IPv4 address), then open `http://<PC-IP>:8000` in Safari
+and enter the token when asked. If the page doesn't load,
+Windows Firewall is probably blocking Python/uvicorn — allow
+it on private networks when prompted (or add an inbound rule
+for port 8000). Same brain, same memory, from your pocket:
+Prototype 2 (Salvino Mobile) starts here.
+
+Terminal as a thin client against the server:
+
+```powershell
+python agent.py --server http://localhost:8000
+```
+
+Honest limits: LAN only (no cloud yet), a shared token is
+basic auth not OAuth, streaming is status + final card (not
+token-by-token), and one shared Agent means one conversation
+— clients share memory/context by design, requests serialize.
+See `REPORT_PHASE10.md`.
 
 
 ## Phase 6 — done (Nov 28, 2026) — actually think: research, don't dead-end
