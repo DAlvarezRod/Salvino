@@ -77,6 +77,65 @@ _USER_AGENT = (
 _TIMEOUT = 10  # seconds per provider attempt
 _MAX_RESULTS = 10
 
+# Phase 10.1: question scaffolding that poisons Bing queries.
+# Live bug (Dec 15, iPhone): "What's Bitcoin price?" returned
+# WhatsApp/definition results — Bing read "what's" as the topic.
+# A search engine wants keywords, not a sentence, so the query
+# is cleaned deterministically before it is sent: contractions
+# and question phrases stripped, content terms kept.
+_QUERY_PHRASE_RES = (
+    r"hey salvino",
+    r"what(?:'s| is| are| was| were)",
+    r"how much (?:is|does|do|did)",
+    r"how (?:is|are|does|do|did)",
+    r"who(?:'s| is| are| was| were)",
+    r"when (?:is|are|was|were|does|do|did)",
+    r"where (?:is|are|was|were)",
+    r"tell me(?: about)?",
+    r"please tell me",
+    r"please",
+    r"cu[aá]nto (?:cuesta|vale|es|est[aá])",
+    r"cu[aá]l(?:es)? (?:es|son|fue|fueron)",
+    r"qu[eé] (?:es|son|fue|fueron)",
+    r"c[oó]mo (?:est[aá]|es|funciona)",
+    r"dime(?: sobre)?",
+    r"por favor",
+)
+_QUERY_STOPWORDS = {
+    "the", "a", "an", "of", "for", "me", "s",
+    "el", "la", "los", "las", "un", "una", "unos", "unas",
+    "de", "del", "en",
+}
+
+
+def clean_search_query(text: str) -> str:
+    """A spoken question -> keyword query Bing can answer.
+
+    "What's Bitcoin price?" -> "bitcoin price today";
+    "what is the current price of bitcoin?" (eval cur-01) ->
+    "current price bitcoin today"; "¿cuánto cuesta el dólar
+    hoy?" -> "dólar hoy". Content terms, numbers and accents
+    survive; scaffolding, contractions and punctuation do not.
+    A price ask with no time word gains "today"/"hoy" so Bing
+    ranks live prices over explainers. Never returns empty when
+    the input had words.
+    """
+    q = (text or "").replace("’", "'").replace("‘", "'")
+    q = q.lower()
+    for phrase in _QUERY_PHRASE_RES:
+        q = re.sub(r"\b" + phrase + r"\b", " ", q)
+    q = re.sub(r"[¿?¡!.,;:\"“”()\[\]]", " ", q)
+    words = [w for w in q.split() if w not in _QUERY_STOPWORDS]
+    if not words:
+        return " ".join((text or "").strip(" ¿?¡!").split())
+    if any(w in words for w in ("price", "precio")) and not any(
+            w in words for w in ("today", "hoy", "current",
+                                 "actual", "now", "ahora")):
+        words.append("hoy" if "precio" in words else "today")
+    elif "current" in words and "today" not in words:
+        words.append("today")
+    return " ".join(words)
+
 
 class _BingParser(HTMLParser):
     """Collect Bing results from a search-results page.
@@ -384,7 +443,10 @@ def search_web(query: str, max_results: int = 5,
     finds nothing — the caller (the brain) must say that, not
     invent results.
     """
-    query = (query or "").strip()
+    # Phase 10.1: keywords, not a sentence — see
+    # clean_search_query. Applies to every caller (forced
+    # current route and model tool calls alike).
+    query = clean_search_query(query)
     if not query:
         return {"found": False, "kind": "web_search",
                 "hud": "Nothing to search for.",
